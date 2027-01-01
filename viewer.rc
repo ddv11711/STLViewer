@@ -1,0 +1,4 @@
+#include "resource.h"
+ID_SHADER RCDATA "viewer.hlsl"
+ID_ICON ICON "viewer.ico"
+

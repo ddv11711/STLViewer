@@ -1,0 +1,73 @@
+cmake_minimum_required(VERSION 3.20)
+project(STLViewer VERSION 0.2.2 LANGUAGES CXX)
+
+if(NOT WIN32)
+    message(FATAL_ERROR "STLViewer requires Windows.")
+endif()
+
+enable_language(RC)
+# Ship the viewer and Explorer integration without a separate VC++ runtime installer.
+if(MSVC)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+
+set_source_files_properties(src/viewer.hlsl PROPERTIES HEADER_FILE_ONLY TRUE)
+add_executable(STLViewer WIN32
+    src/main.cpp
+    src/mesh.cpp src/mesh.h
+    src/renderer.cpp src/renderer.h
+    src/overlay.cpp src/view.h src/camera.h
+    src/theme.cpp src/theme.h
+    src/recent.cpp src/recent.h
+    src/resource.h src/viewer.hlsl viewer.rc
+)
+target_include_directories(STLViewer PRIVATE src assets)
+target_link_libraries(STLViewer PRIVATE d3d11 dxgi d3dcompiler d2d1 dwrite comdlg32 shell32 ole32 dwmapi advapi32)
+target_compile_features(STLViewer PRIVATE cxx_std_20)
+target_compile_definitions(STLViewer PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+
+if(MSVC)
+    target_compile_options(STLViewer PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/MP;/W4;/permissive-;/utf-8>")
+endif()
+
+set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT STLViewer)
+
+# The shell loads this module separately. Never link the viewer window into Explorer.
+add_library(STLThumbnail SHARED
+    src/shell/provider.cpp src/shell/provider.def src/shell/identity.h
+    src/shell/preview.cpp src/shell/preview.h src/camera.h src/mesh.cpp src/mesh.h
+)
+target_link_libraries(STLThumbnail PRIVATE gdi32 ole32 uuid)
+add_executable(STLThumbnails WIN32 src/shell/control.cpp src/shell/identity.h)
+target_link_libraries(STLThumbnails PRIVATE advapi32 shell32 shlwapi ole32 uuid)
+add_dependencies(STLThumbnails STLThumbnail)
+foreach(module IN ITEMS STLThumbnail STLThumbnails)
+    target_include_directories(${module} PRIVATE src)
+    target_compile_features(${module} PRIVATE cxx_std_20)
+    target_compile_definitions(${module} PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+    if(MSVC)
+        target_compile_options(${module} PRIVATE /MP /W4 /permissive- /utf-8)
+    endif()
+endforeach()
+
+# Packaging is optional. A normal build does not require the Inno Setup compiler.
+if(MSVC AND CMAKE_CXX_COMPILER_ARCHITECTURE_ID STREQUAL "x64")
+    find_program(ISCC_EXECUTABLE NAMES ISCC.exe
+        HINTS "${CMAKE_CURRENT_SOURCE_DIR}/build/tools/Inno Setup 6"
+              "$ENV{LOCALAPPDATA}/Programs/Inno Setup 6"
+              "$ENV{ProgramFiles\(x86\)}/Inno Setup 6"
+              "$ENV{ProgramFiles}/Inno Setup 6"
+        DOC "Inno Setup command-line compiler (6.6 or newer)")
+    if(ISCC_EXECUTABLE)
+        add_custom_target(installer
+            COMMAND "${ISCC_EXECUTABLE}"
+                "/DBinDir=$<TARGET_FILE_DIR:STLViewer>"
+                "/DViewerVersion=${PROJECT_VERSION}"
+                "/O${CMAKE_BINARY_DIR}/installer"
+                "${CMAKE_CURRENT_SOURCE_DIR}/installer/STLViewer.iss"
+            DEPENDS STLViewer STLThumbnail STLThumbnails
+            SOURCES installer/STLViewer.iss
+            COMMENT "Building STL Viewer setup for Windows x64"
+            VERBATIM)
+    endif()
+endif()

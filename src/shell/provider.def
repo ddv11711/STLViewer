@@ -1,0 +1,5 @@
+LIBRARY STLThumbnail
+EXPORTS
+    DllCanUnloadNow PRIVATE
+    DllGetClassObject PRIVATE
+
