@@ -4,6 +4,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstring>
+#include <cwchar>
 #include <fstream>
 #include <stdexcept>
 #include <string_view>
@@ -25,11 +26,13 @@ T readValue(const std::uint8_t* src)
     return result;
 }
 
-void addTriangle(Mesh& mesh, Point a, Point b, Point c)
+} // namespace
+
+void Mesh::addTriangle(Point a, Point b, Point c)
 {
     for (auto v : {a, b, c}) {
         if (!std::isfinite(v.x) || !std::isfinite(v.y) || !std::isfinite(v.z)) {
-            malformed();
+            throw std::runtime_error("Координаты вершин должны быть конечными числами.");
         }
     }
     const double ux = double(b.x) - a.x, uy = double(b.y) - a.y, uz = double(b.z) - a.z;
@@ -37,9 +40,10 @@ void addTriangle(Mesh& mesh, Point a, Point b, Point c)
     if (uy * vz == uz * vy && uz * vx == ux * vz && ux * vy == uy * vx) {
         return; // A facet with zero area contributes nothing to the image.
     }
-    mesh.vertices.insert(mesh.vertices.end(), {a, b, c});
+    vertices.insert(vertices.end(), {a, b, c});
 }
 
+namespace {
 class Tokens {
     std::string_view text;
 public:
@@ -111,19 +115,21 @@ Mesh ascii(Bytes bytes)
             }
             t.expect("endloop");
             t.expect("endfacet");
-            addTriangle(mesh, p[0], p[1], p[2]);
+            mesh.addTriangle(p[0], p[1], p[2]);
         }
     }
     return mesh;
 }
 
-void normalize(Mesh& mesh)
+} // namespace
+
+void Mesh::normalize()
 {
-    if (mesh.vertices.empty()) {
+    if (vertices.empty()) {
         throw std::runtime_error("В файле нет треугольников с ненулевой площадью.");
     }
-    Point lo = mesh.vertices.front(), hi = lo;
-    for (const auto& v : mesh.vertices) {
+    Point lo = vertices.front(), hi = lo;
+    for (const auto& v : vertices) {
         lo.x = std::min(lo.x, v.x); hi.x = std::max(hi.x, v.x);
         lo.y = std::min(lo.y, v.y); hi.y = std::max(hi.y, v.y);
         lo.z = std::min(lo.z, v.z); hi.z = std::max(hi.z, v.z);
@@ -132,17 +138,16 @@ void normalize(Mesh& mesh)
     const double cy = (double(lo.y) + hi.y) / 2;
     const double cz = (double(lo.z) + hi.z) / 2;
     double radius2 = 0;
-    for (const auto& v : mesh.vertices) {
+    for (const auto& v : vertices) {
         const double x = v.x - cx, y = v.y - cy, z = v.z - cz;
         radius2 = std::max(radius2, x*x + y*y + z*z);
     }
-    if (!(radius2 > 0)) malformed();
+    if (!(radius2 > 0)) throw std::runtime_error("Не удалось определить размеры модели.");
     const double s = 1.0 / std::sqrt(radius2);
-    for (auto& v : mesh.vertices) {
+    for (auto& v : vertices) {
         v = {float((v.x - cx) * s), float((v.y - cy) * s), float((v.z - cz) * s)};
     }
 }
-} // namespace
 
 std::uint32_t binaryStl::triangleCount(Bytes header, std::uint64_t fileSize)
 {
@@ -159,15 +164,15 @@ void binaryStl::appendTriangles(Mesh& mesh, Bytes records)
     for (std::size_t i=0; i<records.size(); i+=recordBytes) {
         const auto* p=records.data()+i;
         // The stored normal is optional in practice. The renderer derives it from the face.
-        addTriangle(mesh, readValue<Point>(p + 12), readValue<Point>(p + 24),
-                    readValue<Point>(p + 36));
+        mesh.addTriangle(readValue<Point>(p + 12), readValue<Point>(p + 24),
+                         readValue<Point>(p + 36));
     }
 }
 
 Mesh parseStl(Bytes bytes)
 {
     if (bytes.empty()) malformed();
-    if (bytes.size() > maxStlBytes)
+    if (bytes.size() > maxModelBytes)
         throw std::runtime_error("Поддерживаются STL-файлы размером до 256 МиБ.");
     // A binary STL header can also start with "solid". Check the declared length first.
     Mesh mesh;
@@ -175,21 +180,22 @@ Mesh parseStl(Bytes bytes)
         binaryStl::appendTriangles(mesh,bytes.subspan(binaryStl::headerBytes));
     else
         mesh=ascii(bytes);
-    normalize(mesh);
+    mesh.normalize();
     return mesh;
 }
 
-Mesh readStl(const std::filesystem::path& path)
+Mesh readModel(const std::filesystem::path& path)
 {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file) throw std::runtime_error("Файл недоступен. Проверьте путь и права на чтение.");
     const std::streamoff length = file.tellg();
-    if (length <= 0) malformed();
-    if (length > static_cast<std::streamoff>(maxStlBytes))
-        throw std::runtime_error("Поддерживаются STL-файлы размером до 256 МиБ.");
+    if (length <= 0) throw std::runtime_error("Файл пуст или недоступен.");
+    if (length > static_cast<std::streamoff>(maxModelBytes))
+        throw std::runtime_error("Поддерживаются модели размером до 256 МиБ.");
     std::vector<std::uint8_t> data(static_cast<std::size_t>(length));
     file.seekg(0);
-    if (!file.read(reinterpret_cast<char*>(data.data()), length)) malformed();
-    return parseStl(data);
+    if (!file.read(reinterpret_cast<char*>(data.data()), length))
+        throw std::runtime_error("Не удалось полностью прочитать файл.");
+    return _wcsicmp(path.extension().c_str(), L".obj") == 0 ? parseObj(data) : parseStl(data);
 }
 

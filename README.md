@@ -1,8 +1,40 @@
 # STL Viewer
 
-STL Viewer is a lightweight alternative to Microsoft 3D Viewer for Windows 10 and 11 (x64). Open binary or ASCII STL files and use the mouse to rotate, pan, and zoom.
+STL Viewer is a lightweight alternative to Microsoft 3D Viewer for Windows 10 and 11 (x64). Rotate, pan, and zoom to inspect 3D models, or find a part by its thumbnail in File Explorer.
 
-The installer enables STL thumbnails in File Explorer so you can find the right part without opening each file.
+**Version 0.3.0** adds Wavefront OBJ support alongside binary and ASCII STL, both in the viewer and in File Explorer.
+
+## Getting started
+
+1. Run `STLViewer-Setup-0.3.0-x64.exe`. Choose whether to install for yourself or all users, select the installation folder, and choose desktop and Start menu shortcuts.
+2. In File Explorer, switch to **Large icons** or **Extra large icons** to see model thumbnails. Setup enables thumbnails automatically, preserves existing thumbnail providers, and leaves your default apps unchanged.
+3. Drag an STL or OBJ file into the viewer or press `Ctrl+O` to open it. The viewer and installer use a Russian interface.
+
+The viewer starts maximized. Launching it without a file reopens the most recent model. If the history is empty or that model is unavailable, the viewer opens with an empty canvas. Use the arrow next to the **Open** button to reopen one of the last 10 files or clear the history.
+
+## Controls
+
+| Action | Mouse or keyboard |
+| --- | --- |
+| Rotate the model | Drag with the left mouse button |
+| Pan | Drag with the middle or right mouse button |
+| Zoom | Scroll the mouse wheel |
+| Fit the model while keeping its orientation | `F` |
+| Restore the initial view | `Home` |
+| Show recent files | `F4` |
+| Follow the Windows theme or choose light or dark mode | `Ctrl+,` |
+
+## Supported formats
+
+| Format | Maximum file size in the viewer | Maximum file size for thumbnails |
+| --- | --- | --- |
+| Binary STL | 256 MiB | 256 MiB |
+| ASCII STL | 256 MiB | 64 MiB |
+| Wavefront OBJ | 256 MiB | 64 MiB |
+
+OBJ models can contain triangles, quads, concave polygons, and relative vertex indices. The viewer treats Y as the up axis and displays all groups together in blue. It ignores material libraries (`.mtl`) and textures. Binary compiler object files also use the `.obj` extension and are skipped by the thumbnail provider.
+
+The OBJ loader accepts up to 6 million vertices, 5 million triangles after triangulation, and 8,192 corners per face. File Explorer may show a generic icon if reading and rendering a model takes longer than 2.5 seconds.
 
 ## Build the viewer
 
@@ -26,6 +58,17 @@ To run the [CMake presets](CMakePresets.json) directly, use [CMake 4.2 or later]
 ```powershell
 cmake --preset vs2026-x64
 cmake --build --preset release
+```
+
+### Run the model loader tests
+
+After configuring a build above, enable the optional tests in that build directory. For Visual Studio 2026, replace the directory in the first line with `build\vs2026-x64`.
+
+```powershell
+$dir = "build"
+cmake -S . -B $dir -DBUILD_TESTING=ON
+cmake --build $dir --config Release --target MeshTests
+ctest --test-dir $dir -C Release --output-on-failure
 ```
 
 ## Build the installer

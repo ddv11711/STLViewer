@@ -164,7 +164,7 @@ struct App {
 
     void showModel(const std::filesystem::path& path)
     {
-        const auto mesh=readStl(path);
+        const auto mesh=readModel(path);
         auto name=path.filename().wstring();
         renderer.setMesh(mesh);
         view.name=std::move(name);
@@ -218,7 +218,8 @@ struct App {
         OPENFILENAMEW dialog{};
         dialog.lStructSize=sizeof(dialog);
         dialog.hwndOwner=window;
-        dialog.lpstrFilter=L"Модели STL (*.stl)\0*.stl\0";
+        dialog.lpstrFilter=L"3D-модели (*.stl, *.obj)\0*.stl;*.obj\0"
+                           L"STL (*.stl)\0*.stl\0Wavefront OBJ (*.obj)\0*.obj\0";
         dialog.lpstrTitle=L"Открыть деталь";
         dialog.lpstrFile=buffer.data();
         dialog.nMaxFile=static_cast<DWORD>(buffer.size());
