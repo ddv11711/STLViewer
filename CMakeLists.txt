@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(STLViewer VERSION 0.3.1 LANGUAGES CXX)
+project(STLViewer VERSION 0.4.0 LANGUAGES CXX)
 
 if(NOT WIN32)
     message(FATAL_ERROR "STLViewer requires Windows.")
@@ -11,11 +11,17 @@ if(MSVC)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
 
-add_library(STLViewerMesh STATIC src/mesh.cpp src/mesh.h src/obj.cpp)
+add_library(STLViewerMesh STATIC src/mesh.cpp src/mesh.h src/obj.cpp src/language.h)
 target_include_directories(STLViewerMesh PUBLIC src)
 target_compile_features(STLViewerMesh PUBLIC cxx_std_20)
 
+add_library(STLViewerSettings STATIC src/settings.cpp src/settings.h src/language.h src/translations.h)
+target_include_directories(STLViewerSettings PUBLIC src)
+target_compile_features(STLViewerSettings PUBLIC cxx_std_20)
+target_link_libraries(STLViewerSettings PRIVATE shell32 ole32)
+
 set_source_files_properties(src/viewer.hlsl PROPERTIES HEADER_FILE_ONLY TRUE)
+set_source_files_properties(src/main.cpp PROPERTIES COMPILE_DEFINITIONS "STLVIEWER_VERSION=\"${PROJECT_VERSION}\"")
 add_executable(STLViewer WIN32
     src/main.cpp
     src/renderer.cpp src/renderer.h
@@ -25,7 +31,8 @@ add_executable(STLViewer WIN32
     src/resource.h src/viewer.hlsl viewer.rc
 )
 target_include_directories(STLViewer PRIVATE assets)
-target_link_libraries(STLViewer PRIVATE STLViewerMesh d3d11 dxgi d3dcompiler d2d1 dwrite comdlg32 shell32 ole32 dwmapi advapi32)
+target_link_libraries(STLViewer PRIVATE STLViewerMesh STLViewerSettings
+    d3d11 dxgi d3dcompiler d2d1 dwrite comdlg32 shell32 ole32 dwmapi advapi32)
 target_compile_definitions(STLViewer PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 
 if(MSVC)
@@ -41,22 +48,24 @@ add_library(STLThumbnail SHARED
 )
 target_link_libraries(STLThumbnail PRIVATE STLViewerMesh gdi32 ole32 uuid)
 add_executable(STLThumbnails WIN32 src/shell/control.cpp src/shell/identity.h)
-target_link_libraries(STLThumbnails PRIVATE advapi32 shell32 shlwapi ole32 uuid)
+target_link_libraries(STLThumbnails PRIVATE STLViewerSettings advapi32 shell32 shlwapi ole32 uuid)
 add_dependencies(STLThumbnails STLThumbnail)
-target_compile_features(STLThumbnails PRIVATE cxx_std_20)
-foreach(module IN ITEMS STLViewerMesh STLThumbnail STLThumbnails)
+foreach(module IN ITEMS STLViewerMesh STLViewerSettings STLThumbnail STLThumbnails)
     target_compile_definitions(${module} PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
     if(MSVC)
         target_compile_options(${module} PRIVATE /MP /W4 /permissive- /utf-8)
     endif()
 endforeach()
 
-option(BUILD_TESTING "Build model loader tests" OFF)
+option(BUILD_TESTING "Build model loader and settings tests" OFF)
 if(BUILD_TESTING)
     enable_testing()
     add_executable(MeshTests tests/mesh_tests.cpp)
     target_link_libraries(MeshTests PRIVATE STLViewerMesh)
     add_test(NAME MeshTests COMMAND MeshTests)
+    add_executable(SettingsTests tests/settings_tests.cpp)
+    target_link_libraries(SettingsTests PRIVATE STLViewerSettings)
+    add_test(NAME SettingsTests COMMAND SettingsTests)
 endif()
 
 # Packaging is optional. A normal build does not require the Inno Setup compiler.

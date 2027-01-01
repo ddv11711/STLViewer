@@ -2,18 +2,19 @@
 #include <array>
 #include <algorithm>
 #include <string>
+#include <type_traits>
 
 using namespace D2D1;
 
 namespace {
 constexpr UINT blue=0x1465CC, white=0xFFFFFF;
 
-std::wstring countLabel(std::size_t n)
+std::wstring countLabel(std::size_t n, Language locale)
 {
     auto number = std::to_wstring(n);
     for (auto i=static_cast<int>(number.size())-3; i>0; i-=3)
-        number.insert(i,L"\u202F");
-    return L"Треугольники   " + number;
+        number.insert(i,locale==Language::russian ? L"\u202F" : L",");
+    return strings::triangles(locale) + std::wstring(L"   ") + number;
 }
 } // namespace
 
@@ -24,7 +25,7 @@ void Overlay::initialize()
           reinterpret_cast<IUnknown**>(write.GetAddressOf())),"DirectWrite factory");
     auto font=[&](float size, DWRITE_FONT_WEIGHT weight, IDWriteTextFormat** result) {
         check(write->CreateTextFormat(L"Segoe UI",nullptr,weight,DWRITE_FONT_STYLE_NORMAL,
-            DWRITE_FONT_STRETCH_NORMAL,size,L"ru-RU",result),"Segoe UI");
+            DWRITE_FONT_STRETCH_NORMAL,size,L"",result),"Segoe UI");
         (*result)->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         (*result)->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
     };
@@ -123,17 +124,17 @@ void Overlay::drawButton(Button button, const View& state, const Layout& ui)
         brush->SetColor(ColorF(down?colors.pressed:colors.hover));
         canvas->FillRoundedRectangle(RoundedRect(r,6,6),brush.Get());
     }
-    const float x=r.left+(open ? 22 : (ui.compact() ? 18 : 23)), y=30;
+    const float x=r.left+(open ? (state.locale==Language::english ? 29 : 22) : (ui.compact() ? 18 : 23)), y=30;
     std::wstring_view title;
     if (open) {
-        title=L"Открыть";
+        title=strings::open(state.locale);
         line(x-9,y+6,x-9,y-6,fg);   line(x-9,y-6,x-3,y-6,fg);
         line(x-3,y-6,x,y-3,fg);     line(x,y-3,x+7,y-3,fg);
         line(x+7,y-3,x+7,y,fg);     line(x-9,y+6,x+6,y+6,fg);
         line(x+6,y+6,x+9,y,fg);     line(x+9,y,x-5,y,fg);
         line(x-5,y,x-8,y+6,fg);
     } else if (button==Button::fit) {
-        title=L"Вписать";
+        title=strings::fit(state.locale);
         for (float a : {-1.f,1.f}) for (float b : {-1.f,1.f}) {
             line(x+8*a,y+7*b,x+3*a,y+7*b,fg);
             line(x+8*a,y+7*b,x+8*a,y+2*b,fg);
@@ -141,7 +142,7 @@ void Overlay::drawButton(Button button, const View& state, const Layout& ui)
         brush->SetColor(ColorF(fg));
         canvas->FillEllipse(Ellipse({x,y},2,2),brush.Get());
     } else {
-        title=L"Исходный вид";
+        title=strings::home(state.locale);
         float lastX=x-7, lastY=y;
         for(int i=1;i<=26;i++) {
             const float a=3.141593f-5.69f*i/26;
@@ -177,33 +178,50 @@ void Overlay::themeIcon(ThemeMode mode, float x, float y, UINT32 fg, UINT32 bg)
     }
 }
 
-void Overlay::drawThemes(const View& state, const Layout& ui)
+void Overlay::drawSettings(const View& state, const Layout& ui)
 {
     const auto& colors=palette(state.dark);
-    const auto box=ui.bounds(Button::theme);
+    const auto field=[&](Button button, bool expanded, bool arrow) {
+        const auto box=ui.bounds(button);
+        const auto bg=state.hovered==button ? colors.hover : colors.field;
+        brush->SetColor(ColorF(bg));
+        canvas->FillRoundedRectangle(RoundedRect(box,6,6),brush.Get());
+        brush->SetColor(ColorF(expanded ? colors.accent : colors.line));
+        canvas->DrawRoundedRectangle(RoundedRect(box,6,6),brush.Get(),1);
+        if (arrow) {
+            const float x=box.right-15, dy=expanded ? -2.f : 2.f;
+            line(x-4,30-dy,x,30+dy,colors.muted);
+            line(x,30+dy,x+4,30-dy,colors.muted);
+        }
+        return bg;
+    };
+
+    const auto theme=ui.bounds(Button::theme);
     if (ui.themeLabel()) {
-        line(box.left-60,20,box.left-60,40,colors.line,1);
-        caption(L"Тема",label.Get(),{box.left-47,12,box.left-4,48},colors.muted);
+        line(theme.left-72,20,theme.left-72,40,colors.line,1);
+        caption(strings::theme(state.locale),label.Get(),{theme.left-59,12,theme.left-4,48},colors.muted);
     }
-    const auto bg=state.hovered==Button::theme ? colors.hover : colors.field;
-    brush->SetColor(ColorF(bg));
-    canvas->FillRoundedRectangle(RoundedRect(box,6,6),brush.Get());
-    const bool expanded=state.menu==Menu::theme;
-    brush->SetColor(ColorF(expanded ? colors.accent : colors.line));
-    canvas->DrawRoundedRectangle(RoundedRect(box,6,6),brush.Get(),1);
-    themeIcon(state.theme,box.left+18,30,colors.text,bg);
+    const auto themeBg=field(Button::theme,state.menu==Menu::theme,true);
+    themeIcon(state.theme,theme.left+18,30,colors.text,themeBg);
     if (!ui.themeIconOnly()) {
-        caption(themeOption(state.theme).name,label.Get(),
-                {box.left+36,box.top,box.right-22,box.bottom},colors.text);
+        caption(selectedOption(themes,state.theme).name(state.locale),label.Get(),
+                {theme.left+36,theme.top,theme.right-22,theme.bottom},colors.text);
     }
-    const float x=box.right-15, dy=expanded ? -2.f : 2.f;
-    line(x-4,30-dy,x,30+dy,colors.muted);
-    line(x,30+dy,x+4,30-dy,colors.muted);
-    if (!expanded) return;
-    menuBackground(ui.menuBounds(),colors);
-    for (const auto& option : themes) {
-        auto r=ui.bounds(option.button);
-        const bool current=option.mode==state.theme;
+
+    const auto lang=ui.bounds(Button::language);
+    field(Button::language,state.menu==Menu::language,ui.languageCode());
+    const float x=lang.left+(ui.languageCode()?17.f:19.f);
+    brush->SetColor(ColorF(colors.text));
+    canvas->DrawEllipse(Ellipse({x,30},8,8),brush.Get(),1.4f);
+    canvas->DrawEllipse(Ellipse({x,30},3.5f,8),brush.Get(),1.2f);
+    line(x-8,30,x+8,30,colors.text,1.2f);
+    if (ui.languageCode()) {
+        caption(state.locale==Language::russian ? L"RU" : L"EN",text.Get(),
+                {lang.left+33,lang.top,lang.right-21,lang.bottom},colors.text);
+    }
+
+    const auto row=[&](const auto& option, bool current) {
+        const auto r=ui.bounds(option.button);
         const bool hover=state.hovered==option.button;
         const auto fill=hover && state.pressed==option.button ? colors.pressed :
                         current ? colors.selected : hover ? colors.hover : colors.menu;
@@ -211,12 +229,25 @@ void Overlay::drawThemes(const View& state, const Layout& ui)
         brush->SetColor(ColorF(fill));
         canvas->FillRoundedRectangle(RoundedRect(r,5,5),brush.Get());
         const float y=(r.top+r.bottom)*0.5f;
-        themeIcon(option.mode,r.left+19,y,fg,fill);
-        caption(option.name,current?text.Get():label.Get(),{r.left+38,r.top,r.right-30,r.bottom},fg);
+        constexpr bool isTheme=std::is_same_v<decltype(option.mode),ThemeMode>;
+        if constexpr (isTheme)
+            themeIcon(option.mode,r.left+19,y,fg,fill);
+        caption(option.name(state.locale),current?text.Get():label.Get(),
+                {r.left+(isTheme?38.f:12.f),r.top,r.right-30,r.bottom},fg);
         if (current) {
             line(r.right-24,y,r.right-20,y+4,fg,2);
             line(r.right-20,y+4,r.right-12,y-4,fg,2);
         }
+    };
+    if (state.menu==Menu::theme) {
+        menuBackground(ui.menuBounds(),colors);
+        for (const auto& item:themes) row(item,item.mode==state.theme);
+    } else if (state.menu==Menu::language) {
+        const auto menu=ui.languageBounds();
+        menuBackground(menu,colors);
+        caption(strings::language(state.locale),text.Get(),{menu.left+18,menu.top+3,menu.right-75,menu.top+35},colors.text);
+        caption(L"Ctrl+L",statusFont.Get(),{menu.right-56,menu.top+3,menu.right-6,menu.top+35},colors.muted);
+        for (const auto& item:languages) row(item,item.mode==state.language);
     }
 }
 
@@ -240,9 +271,9 @@ void Overlay::drawRecent(const View& state, const Layout& ui)
     const auto menu=ui.recentBounds(state);
     const auto clear=ui.bounds(Button::clearRecent);
     menuBackground(menu,colors);
-    caption(L"Последние файлы",text.Get(),{menu.left+16,clear.top,clear.left,clear.bottom},colors.text);
+    caption(strings::recent(state.locale),text.Get(),{menu.left+16,clear.top,clear.left,clear.bottom},colors.text);
     if (!state.recent.size()) {
-        caption(L"Вы ещё не открывали файлы",label.Get(),
+        caption(strings::empty(state.locale),label.Get(),
                 {menu.left+16,menu.top+36,menu.right-12,menu.bottom-8},colors.muted);
         return;
     }
@@ -250,7 +281,7 @@ void Overlay::drawRecent(const View& state, const Layout& ui)
         brush->SetColor(ColorF(state.pressed==Button::clearRecent ? colors.pressed : colors.hover));
         canvas->FillRoundedRectangle(RoundedRect(clear,5,5),brush.Get());
     }
-    caption(L"Очистить",statusFont.Get(),{clear.left+15,clear.top,clear.right,clear.bottom},colors.accent);
+    caption(strings::clear(state.locale),statusFont.Get(),{clear.left+15,clear.top,clear.right,clear.bottom},colors.accent);
     const int visible=ui.visibleFiles(state);
     for (int i=state.firstVisible; i<state.firstVisible+visible; ++i) {
         const auto row=ui.recentRow(state,i);
@@ -309,7 +340,7 @@ HRESULT Overlay::paint(const View& state, const Layout& ui)
     line(0,Layout::top-0.5f,w,Layout::top-0.5f,colors.line,1);
     drawButton(Button::open,state,ui);
     if (state.hasModel()) drawModelInfo(state,ui);
-    drawThemes(state,ui);
+    drawSettings(state,ui);
     if (state.menu==Menu::recent) drawRecent(state,ui);
     return canvas->EndDraw();
 }
@@ -331,13 +362,13 @@ void Overlay::drawModelInfo(const View& state, const Layout& ui)
         fileCaption(state.name,{split+16,0,end,Layout::top},colors.text);
     }
     if(w>=760) {
-        caption(L"ЛКМ – вращение       Колесо – масштаб       СКМ – сдвиг",statusFont.Get(),
+        caption(strings::controls(state.locale),statusFont.Get(),
                 {18,bottom,w-285,h},colors.muted);
     } else if(w>=490) {
-        caption(L"ЛКМ – вращение",statusFont.Get(),{16,bottom,w-270,h},colors.muted);
+        caption(strings::rotate(state.locale),statusFont.Get(),{16,bottom,w-270,h},colors.muted);
     }
     statusFont->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
-    caption(countLabel(state.triangles),statusFont.Get(),{w-280,bottom,w-101,h},colors.muted);
+    caption(countLabel(state.triangles,state.locale),statusFont.Get(),{w-280,bottom,w-101,h},colors.muted);
     line(w-82,bottom+9,w-82,h-9,colors.line,1);
     caption(std::to_wstring(std::lround(100*state.zoom))+L" %",statusFont.Get(),
             {w-76,bottom,w-19,h},colors.text);

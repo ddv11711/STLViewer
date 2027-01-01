@@ -1,4 +1,5 @@
 #include "mesh.h"
+#include "language.h"
 
 #include <algorithm>
 #include <charconv>
@@ -15,7 +16,8 @@ using Bytes = std::span<const std::uint8_t>;
 
 [[noreturn]] void malformed()
 {
-    throw std::runtime_error("Не удалось прочитать геометрию STL. Проверьте формат и целостность файла.");
+    throw ViewerError("Could not read the STL geometry. Check the file format and make sure the file is complete.",
+                      "Не удалось прочитать геометрию STL. Проверьте формат и целостность файла.");
 }
 
 template<class T>
@@ -32,7 +34,8 @@ void Mesh::addTriangle(Point a, Point b, Point c)
 {
     for (auto v : {a, b, c}) {
         if (!std::isfinite(v.x) || !std::isfinite(v.y) || !std::isfinite(v.z)) {
-            throw std::runtime_error("Координаты вершин должны быть конечными числами.");
+            throw ViewerError("Vertex coordinates must be finite numbers.",
+                              "Координаты вершин должны быть конечными числами.");
         }
     }
     const double ux = double(b.x) - a.x, uy = double(b.y) - a.y, uz = double(b.z) - a.z;
@@ -126,7 +129,8 @@ Mesh ascii(Bytes bytes)
 void Mesh::normalize()
 {
     if (vertices.empty()) {
-        throw std::runtime_error("В файле нет треугольников с ненулевой площадью.");
+        throw ViewerError("The file contains no triangles with a nonzero area.",
+                          "В файле нет треугольников с ненулевой площадью.");
     }
     Point lo = vertices.front(), hi = lo;
     for (const auto& v : vertices) {
@@ -142,7 +146,8 @@ void Mesh::normalize()
         const double x = v.x - cx, y = v.y - cy, z = v.z - cz;
         radius2 = std::max(radius2, x*x + y*y + z*z);
     }
-    if (!(radius2 > 0)) throw std::runtime_error("Не удалось определить размеры модели.");
+    if (!(radius2 > 0)) throw ViewerError("Could not determine the size of the model.",
+                                          "Не удалось определить размеры модели.");
     const double s = 1.0 / std::sqrt(radius2);
     for (auto& v : vertices) {
         v = {float((v.x - cx) * s), float((v.y - cy) * s), float((v.z - cz) * s)};
@@ -173,7 +178,8 @@ Mesh parseStl(Bytes bytes)
 {
     if (bytes.empty()) malformed();
     if (bytes.size() > maxModelBytes)
-        throw std::runtime_error("Поддерживаются STL-файлы размером до 256 МиБ.");
+        throw ViewerError("STL files must be 256 MiB or smaller.",
+                          "Поддерживаются STL-файлы размером до 256 МиБ.");
     // A binary STL header can also start with "solid". Check the declared length first.
     Mesh mesh;
     if (binaryStl::triangleCount(bytes,bytes.size()))
@@ -187,15 +193,19 @@ Mesh parseStl(Bytes bytes)
 Mesh readModel(const std::filesystem::path& path)
 {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
-    if (!file) throw std::runtime_error("Файл недоступен. Проверьте путь и права на чтение.");
+    if (!file) throw ViewerError("Cannot open this file. Check the path and read permissions.",
+                                 "Файл недоступен. Проверьте путь и права на чтение.");
     const std::streamoff length = file.tellg();
-    if (length <= 0) throw std::runtime_error("Файл пуст или недоступен.");
+    if (length <= 0) throw ViewerError("The file is empty or unavailable.",
+                                       "Файл пуст или недоступен.");
     if (length > static_cast<std::streamoff>(maxModelBytes))
-        throw std::runtime_error("Поддерживаются модели размером до 256 МиБ.");
+        throw ViewerError("Models must be 256 MiB or smaller.",
+                          "Поддерживаются модели размером до 256 МиБ.");
     std::vector<std::uint8_t> data(static_cast<std::size_t>(length));
     file.seekg(0);
     if (!file.read(reinterpret_cast<char*>(data.data()), length))
-        throw std::runtime_error("Не удалось полностью прочитать файл.");
+        throw ViewerError("Could not read the entire file.",
+                          "Не удалось полностью прочитать файл.");
     return _wcsicmp(path.extension().c_str(), L".obj") == 0 ? parseObj(data) : parseStl(data);
 }
 

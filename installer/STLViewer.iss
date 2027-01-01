@@ -7,7 +7,7 @@ AppName=STL Viewer
 AppVersion={#ViewerVersion}
 AppVerName=STL Viewer {#ViewerVersion}
 VersionInfoVersion={#ViewerVersion}.0
-VersionInfoDescription=Установка STL Viewer
+VersionInfoDescription=STL Viewer Setup
 VersionInfoProductName=STL Viewer
 OutputBaseFilename=STLViewer-Setup-{#ViewerVersion}-x64
 SetupIconFile=..\assets\viewer.ico
@@ -21,6 +21,9 @@ PrivilegesRequiredOverridesAllowed=dialog
 UsePreviousPrivileges=yes
 UsePreviousAppDir=yes
 UsePreviousTasks=yes
+LanguageDetectionMethod=uilanguage
+UsePreviousLanguage=no
+ShowLanguageDialog=no
 CloseApplications=yes
 CloseApplicationsFilter=STLViewer.exe
 RestartApplications=no
@@ -35,17 +38,62 @@ Compression=lzma2
 SolidCompression=yes
 
 [Languages]
+Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 
 [Messages]
-WelcomeLabel2=Мастер установит [name/ver].%n%nВыберите папку установки и укажите, где создать ярлыки программы.
-WizardSelectTasks=Ярлыки программы
-SelectTasksDesc=Где создать ярлыки STL Viewer?
-SelectTasksLabel2=Отметьте нужные пункты и нажмите «Далее».
+english.WelcomeLabel2=Setup will install [name/ver].%n%nChoose the installation folder and where to create shortcuts.
+russian.WelcomeLabel2=Мастер установит [name/ver].%n%nВыберите папку установки и укажите, где создать ярлыки программы.
+english.WizardSelectTasks=Shortcuts
+russian.WizardSelectTasks=Ярлыки программы
+english.SelectTasksDesc=Where would you like to create STL Viewer shortcuts?
+russian.SelectTasksDesc=Где создать ярлыки STL Viewer?
+english.SelectTasksLabel2=Select the shortcuts you want, then click Next.
+russian.SelectTasksLabel2=Отметьте нужные пункты и нажмите «Далее».
+
+[CustomMessages]
+english.Shortcuts=STL Viewer shortcuts
+russian.Shortcuts=Ярлыки STL Viewer
+english.DesktopLink=Create a desktop shortcut
+russian.DesktopLink=Создать ярлык на рабочем столе
+english.StartLink=Create a Start menu shortcut
+russian.StartLink=Создать ярлык в меню «Пуск»
+english.OpenViewer=Launch STL Viewer
+russian.OpenViewer=Запустить STL Viewer
+english.UpdateTitle=Update STL Viewer
+russian.UpdateTitle=Обновление STL Viewer
+english.UpdateInfo=Setup will update STL Viewer in its current folder.
+russian.UpdateInfo=Мастер обновит программу в прежней папке.
+english.CloseWindows=Setup will close any open STL Viewer windows before updating.
+russian.CloseWindows=Перед обновлением мастер закроет открытые окна STL Viewer.
+english.UpdateButton=&Update
+russian.UpdateButton=&Обновить
+english.CurrentVersion=Installed version
+russian.CurrentVersion=Установленная версия
+english.TargetVersion=Version to install
+russian.TargetVersion=Версия для установки
+english.InstallFolder=Installation folder
+russian.InstallFolder=Папка установки
+english.KeepSettings=Setup will keep your shortcut preferences, theme, language, and recent files.
+russian.KeepSettings=Параметры ярлыков, тема, язык и история открытых файлов сохранятся.
+english.UpdatingViewer=Please wait while Setup updates STL Viewer.
+russian.UpdatingViewer=Подождите, пока мастер обновит программу.
+english.UpdateComplete=STL Viewer has been updated
+russian.UpdateComplete=STL Viewer обновлён
+english.VersionInstalled=Version {#ViewerVersion} is now installed.
+russian.VersionInstalled=Установлена версия {#ViewerVersion}.
+english.CannotClose=Setup could not close STL Viewer. Close the application and retry the update.
+russian.CannotClose=Не удалось закрыть STL Viewer. Закройте программу и повторите обновление.
+english.ThumbnailConflict=Another thumbnail provider is already registered for one or both formats. Its settings were preserved.
+russian.ThumbnailConflict=Для одного или обоих форматов уже зарегистрирован другой обработчик эскизов. Его настройки сохранены.
+english.ThumbnailFailure=Setup could not enable all STL and OBJ thumbnails. Close File Explorer windows and run Setup again.
+russian.ThumbnailFailure=Не удалось зарегистрировать все эскизы STL и OBJ. Закройте окна Проводника и повторите установку.
+english.Incomplete=STL Viewer installation is incomplete.
+russian.Incomplete=Установка STL Viewer завершена не полностью.
 
 [Tasks]
-Name: "desktopicon"; Description: "Создать ярлык на рабочем столе"; GroupDescription: "Ярлыки STL Viewer"; Flags: unchecked
-Name: "startmenuicon"; Description: "Создать ярлык в меню «Пуск»"; GroupDescription: "Ярлыки STL Viewer"
+Name: "desktopicon"; Description: "{cm:DesktopLink}"; GroupDescription: "{cm:Shortcuts}"; Flags: unchecked
+Name: "startmenuicon"; Description: "{cm:StartLink}"; GroupDescription: "{cm:Shortcuts}"
 
 [Files]
 Source: "{#BinDir}\STLViewer.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -57,7 +105,7 @@ Name: "{autodesktop}\STL Viewer"; Filename: "{app}\STLViewer.exe"; WorkingDir: "
 Name: "{autoprograms}\STL Viewer"; Filename: "{app}\STLViewer.exe"; WorkingDir: "{app}"; Tasks: startmenuicon
 
 [Run]
-Filename: "{app}\STLViewer.exe"; Description: "Запустить STL Viewer"; Flags: nowait postinstall skipifsilent; Check: IsFirstInstall
+Filename: "{app}\STLViewer.exe"; Description: "{cm:OpenViewer}"; Flags: nowait postinstall skipifsilent; Check: IsFirstInstall
 
 [UninstallRun]
 Filename: "{app}\STLThumbnails.exe"; Parameters: "{code:ScopeCommand|--setup-disable}"; Flags: runhidden waituntilterminated skipifdoesntexist; RunOnceId: "STLViewerThumbnails"
@@ -118,26 +166,26 @@ procedure CurPageChanged(CurPageID: Integer);
 begin
   if not Updating then Exit;
   if CurPageID = wpReady then begin
-    WizardForm.PageNameLabel.Caption := 'Обновление STL Viewer';
-    WizardForm.PageDescriptionLabel.Caption := 'Мастер обновит программу в прежней папке.';
-    WizardForm.ReadyLabel.Caption := 'Перед обновлением мастер закроет открытые окна STL Viewer.';
-    WizardForm.NextButton.Caption := '&Обновить';
+    WizardForm.PageNameLabel.Caption := CustomMessage('UpdateTitle');
+    WizardForm.PageDescriptionLabel.Caption := CustomMessage('UpdateInfo');
+    WizardForm.ReadyLabel.Caption := CustomMessage('CloseWindows');
+    WizardForm.NextButton.Caption := CustomMessage('UpdateButton');
     with WizardForm.ReadyMemo.Lines do begin
       Clear;
-      if InstalledVersion <> '' then Add('Установленная версия    ' + InstalledVersion);
-      Add('Версия для установки    {#ViewerVersion}');
+      if InstalledVersion <> '' then Add(CustomMessage('CurrentVersion') + '    ' + InstalledVersion);
+      Add(CustomMessage('TargetVersion') + '    {#ViewerVersion}');
       Add('');
-      Add('Папка установки');
+      Add(CustomMessage('InstallFolder'));
       Add('    ' + WizardDirValue);
       Add('');
-      Add('Параметры ярлыков, тема и история открытых файлов сохранятся.');
+      Add(CustomMessage('KeepSettings'));
     end;
   end else if CurPageID = wpInstalling then begin
-    WizardForm.PageNameLabel.Caption := 'Обновление STL Viewer';
-    WizardForm.PageDescriptionLabel.Caption := 'Подождите, пока мастер обновит программу.';
+    WizardForm.PageNameLabel.Caption := CustomMessage('UpdateTitle');
+    WizardForm.PageDescriptionLabel.Caption := CustomMessage('UpdatingViewer');
   end else if (CurPageID = wpFinished) and not ThumbnailError then begin
-    WizardForm.FinishedHeadingLabel.Caption := 'STL Viewer обновлён';
-    WizardForm.FinishedLabel.Caption := 'Установлена версия {#ViewerVersion}.';
+    WizardForm.FinishedHeadingLabel.Caption := CustomMessage('UpdateComplete');
+    WizardForm.FinishedLabel.Caption := CustomMessage('VersionInstalled');
   end;
 end;
 
@@ -169,7 +217,7 @@ begin
       Log(Format('Closing STL Viewer PID %d (%s)', [ProcessId, Image]));
       PostMessage(Wnd, WM_CLOSE, 0, 0);
       if WaitForSingleObject(Process, CloseTimeoutMs) <> 0 then begin
-        Result := 'Не удалось закрыть STL Viewer. Закройте программу и повторите обновление.';
+        Result := CustomMessage('CannotClose');
         Exit;
       end;
       // The window handle is no longer valid. Look for another instance.
@@ -225,10 +273,10 @@ begin
 
   ThumbnailError := True;
   if Code = 1 then
-    Notice := 'Для одного или обоих форматов уже зарегистрирован другой обработчик эскизов. Его настройки сохранены.'
+    Notice := CustomMessage('ThumbnailConflict')
   else
-    Notice := 'Не удалось зарегистрировать все эскизы STL и OBJ. Закройте окна Проводника и повторите установку.';
-  SuppressibleMsgBox('Установка STL Viewer завершена не полностью. ' + Notice, mbError, MB_OK, IDOK);
+    Notice := CustomMessage('ThumbnailFailure');
+  SuppressibleMsgBox(CustomMessage('Incomplete') + ' ' + Notice, mbError, MB_OK, IDOK);
 end;
 
 function GetCustomSetupExitCode: Integer;

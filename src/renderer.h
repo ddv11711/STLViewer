@@ -27,7 +27,7 @@ class Overlay {
     void drawModelInfo(const View& view, const Layout& layout);
     void drawAxes(const View& view, const Layout& layout);
     void themeIcon(ThemeMode mode, float x, float y, UINT32 fg, UINT32 bg);
-    void drawThemes(const View& view, const Layout& layout);
+    void drawSettings(const View& view, const Layout& layout);
 public:
     void initialize();
     void release();

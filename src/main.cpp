@@ -8,13 +8,16 @@
 
 namespace {
 constexpr wchar_t windowClass[] = L"STLViewer.MainWindow";
+constexpr wchar_t windowTitle[] = L"STL Viewer " STLVIEWER_VERSION;
 
-void showError(HWND owner, const std::exception& e)
+void showError(HWND owner, const std::exception& e, Language locale)
 {
-    const int count=MultiByteToWideChar(CP_UTF8,0,e.what(),-1,nullptr,0);
+    const auto* translated=dynamic_cast<const ViewerError*>(&e);
+    const auto message=translated ? translated->message(locale) : e.what();
+    const int count=MultiByteToWideChar(CP_UTF8,0,message,-1,nullptr,0);
     std::wstring msg(count,L'\0');
-    MultiByteToWideChar(CP_UTF8,0,e.what(),-1,msg.data(),count);
-    MessageBoxW(owner,msg.c_str(),L"STL Viewer",MB_ICONERROR | MB_OK);
+    MultiByteToWideChar(CP_UTF8,0,message,-1,msg.data(),count);
+    MessageBoxW(owner,msg.c_str(),strings::errorTitle(locale),MB_ICONERROR | MB_OK);
 }
 
 struct App {
@@ -46,9 +49,20 @@ struct App {
         redraw();
     }
 
+    void refreshLanguage(bool force=false)
+    {
+        const auto locale=resolveLanguage(view.language);
+        if (!force && view.locale==locale) return;
+        view.locale=locale;
+        setDialogLanguage(locale);
+        redraw();
+    }
+
     void initializeSettings(const std::filesystem::path& path)
     {
         settings=path;
+        view.language=readLanguage(settings);
+        refreshLanguage(true);
         view.theme=readTheme(settings);
         view.recent.initialize(settings);
         refreshTheme(true);
@@ -87,7 +101,18 @@ struct App {
         view.theme=mode;
         refreshTheme();
         if (!writeTheme(settings,mode)) {
-            MessageBoxW(window,L"Тема изменена, но сохранить её для следующего запуска не удалось.",
+            MessageBoxW(window,strings::themeNotSaved(view.locale),
+                        L"STL Viewer",MB_ICONWARNING | MB_OK);
+        }
+    }
+
+    void selectLanguage(Language preference)
+    {
+        closeMenu();
+        view.language=preference;
+        refreshLanguage();
+        if (!writeLanguage(settings,preference)) {
+            MessageBoxW(window,strings::languageNotSaved(view.locale),
                         L"STL Viewer",MB_ICONWARNING | MB_OK);
         }
     }
@@ -126,9 +151,10 @@ struct App {
             toggleRecent(true);
             return true;
         }
-        if (key==VK_OEM_COMMA && (GetKeyState(VK_CONTROL)&0x8000)) {
-            view.menu=Menu::theme;
-            view.hovered=themeOption(view.theme).button;
+        if ((key==VK_OEM_COMMA || key=='L') && (GetKeyState(VK_CONTROL)&0x8000)) {
+            view.menu=key=='L' ? Menu::language : Menu::theme;
+            view.hovered=view.menu==Menu::language ? selectedOption(languages,view.language).button
+                                                   : selectedOption(themes,view.theme).button;
             redraw();
             return true;
         }
@@ -142,17 +168,23 @@ struct App {
             closeMenu();
             return false;
         }
-        const Button active=themeChoice(view.hovered) ? view.hovered : themeOption(view.theme).button;
+        if (view.menu==Menu::language) return optionKey(key,languages,view.language);
+        return optionKey(key,themes,view.theme);
+    }
+
+    bool optionKey(WPARAM key, const auto& items, auto selected)
+    {
+        const Button active=isChoice(items,view.hovered) ? view.hovered : selectedOption(items,selected).button;
         if (key==VK_RETURN || key==VK_SPACE) {
             action(active);
             return true;
         }
         if (key==VK_UP || key==VK_DOWN || key==VK_TAB) {
             const bool previousItem=key==VK_UP || (key==VK_TAB && (GetKeyState(VK_SHIFT)&0x8000));
-            const auto offset=previousItem ? themes.size()-1 : 1;
-            for (std::size_t i=0; i<themes.size(); ++i) {
-                if (themes[i].button!=active) continue;
-                view.hovered=themes[(i+offset)%themes.size()].button;
+            const auto offset=previousItem ? items.size()-1 : 1;
+            for (std::size_t i=0; i<items.size(); ++i) {
+                if (items[i].button!=active) continue;
+                view.hovered=items[(i+offset)%items.size()].button;
                 break;
             }
             redraw();
@@ -184,10 +216,10 @@ struct App {
             std::error_code ec;
             if (fromList && !std::filesystem::exists(path,ec) && !ec) {
                 view.recent.forget(path);
-                MessageBoxW(window,L"Файл не найден. Он удалён из списка недавних файлов.",
+                MessageBoxW(window,strings::missingFile(view.locale),
                             L"STL Viewer",MB_ICONINFORMATION | MB_OK);
             } else {
-                showError(window,e);
+                showError(window,e,view.locale);
             }
         }
         SetCursor(LoadCursorW(nullptr,IDC_ARROW));
@@ -218,9 +250,8 @@ struct App {
         OPENFILENAMEW dialog{};
         dialog.lStructSize=sizeof(dialog);
         dialog.hwndOwner=window;
-        dialog.lpstrFilter=L"3D-модели (*.stl, *.obj)\0*.stl;*.obj\0"
-                           L"STL (*.stl)\0*.stl\0Wavefront OBJ (*.obj)\0*.obj\0";
-        dialog.lpstrTitle=L"Открыть деталь";
+        dialog.lpstrFilter=strings::modelFilter(view.locale);
+        dialog.lpstrTitle=strings::openModel(view.locale);
         dialog.lpstrFile=buffer.data();
         dialog.nMaxFile=static_cast<DWORD>(buffer.size());
         dialog.Flags=OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_EXPLORER;
@@ -229,8 +260,9 @@ struct App {
 
     void action(Button button)
     {
-        if (button==Button::theme) {
-            view.menu=view.menu==Menu::theme ? Menu::none : Menu::theme;
+        if (button==Button::theme || button==Button::language) {
+            const Menu target=button==Button::language ? Menu::language : Menu::theme;
+            view.menu=view.menu==target ? Menu::none : target;
             redraw();
             return;
         }
@@ -251,6 +283,12 @@ struct App {
         for (const auto& option : themes) {
             if (button==option.button) {
                 selectTheme(option.mode);
+                return;
+            }
+        }
+        for (const auto& option : languages) {
+            if (button==option.button) {
+                selectLanguage(option.mode);
                 return;
             }
         }
@@ -287,10 +325,16 @@ struct App {
         case WM_SETTINGCHANGE:
         case WM_SYSCOLORCHANGE:
         case WM_THEMECHANGED:
-            if (ready) refreshTheme(message==WM_THEMECHANGED);
+            if (ready) {
+                refreshTheme(message==WM_THEMECHANGED);
+                if (message==WM_SETTINGCHANGE) refreshLanguage();
+            }
             break;
         case WM_ACTIVATEAPP:
-            if (wParam && ready) refreshTheme();
+            if (wParam && ready) {
+                refreshTheme();
+                refreshLanguage();
+            }
             if (!wParam) closeMenu();
             break;
         case WM_KILLFOCUS:
@@ -346,7 +390,8 @@ struct App {
             const auto ui=layout();
             const float x=pt.x/view.dpi, y=pt.y/view.dpi;
             const auto hit=ui.hit(x,y,view);
-            const bool insideMenu=view.menu==Menu::theme ? hit==Button::theme || themeChoice(hit)
+            const bool insideMenu=view.menu==Menu::theme ? hit==Button::theme || isChoice(themes,hit)
+                : view.menu==Menu::language ? hit==Button::language || isChoice(languages,hit)
                 : hit==Button::recent || isFileButton(hit) || hit==Button::clearRecent;
             if (view.menu!=Menu::none && (message!=WM_LBUTTONDOWN || !insideMenu)) {
                 closeMenu();
@@ -397,7 +442,7 @@ struct App {
                 }
                 return 0;
             }
-            if (view.menu==Menu::theme || !view.hasModel()) return 0;
+            if (view.menu!=Menu::none || !view.hasModel()) return 0;
             view.zoomAt(cursor.x/view.dpi-ui.width/2,cursor.y/view.dpi-ui.centerY(),
                         GET_WHEEL_DELTA_WPARAM(wParam)/float(WHEEL_DELTA));
             redraw();
@@ -433,7 +478,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
         return app->handle(message,wParam,lParam);
     } catch (const std::exception& e) {
         app->ready=false;
-        showError(hwnd,e);
+        showError(hwnd,e,app->view.locale);
         PostQuitMessage(1);
         return 0;
     }
@@ -457,7 +502,7 @@ int run(HINSTANCE instance, int showCommand)
     const bool maximize = showCommand != SW_HIDE && showCommand != SW_SHOWMINIMIZED
         && showCommand != SW_SHOWMINNOACTIVE && showCommand != SW_MINIMIZE;
     const DWORD style = WS_OVERLAPPEDWINDOW | (maximize ? WS_MAXIMIZE : 0);
-    HWND window=CreateWindowExW(0,windowClass,L"STL Viewer",style,
+    HWND window=CreateWindowExW(0,windowClass,windowTitle,style,
         CW_USEDEFAULT,CW_USEDEFAULT,w,h,nullptr,nullptr,instance,&app);
     if (!window) return 1;
 
@@ -494,7 +539,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int showCommand)
     try {
         result=run(instance,showCommand);
     } catch (const std::exception& e) {
-        showError(nullptr,e);
+        showError(nullptr,e,resolveLanguage(readLanguage(settingsPath())));
     }
     if (SUCCEEDED(init)) CoUninitialize();
     return result;

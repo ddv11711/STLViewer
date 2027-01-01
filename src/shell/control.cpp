@@ -1,4 +1,6 @@
 #include "identity.h"
+#include "settings.h"
+#include "translations.h"
 #include <shlobj.h>
 #include <shlwapi.h>
 #include <algorithm>
@@ -11,7 +13,6 @@
 
 namespace {
 namespace fs=std::filesystem;
-constexpr wchar_t title[]=L"Эскизы STL и OBJ в Проводнике";
 constexpr wchar_t fileName[]=L"STLThumbnail.dll";
 constexpr wchar_t setupOwner[]=L"STLViewerSetupSource";
 constexpr wchar_t slot[]=L"{E357FCCD-A995-4576-B01F-234630154E96}";
@@ -257,6 +258,9 @@ void disable(bool fromSetup=false)
 int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR command,int)
 {
     const bool interactive=!*command;
+    const auto locale=interactive ? resolveLanguage(readLanguage(settingsPath())) : Language::english;
+    if (interactive) setDialogLanguage(locale);
+    const auto title=strings::thumbnailTitle(locale);
     const auto co=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
     Result result=Result::ok;
     bool enableRequested=false;
@@ -267,9 +271,7 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR command,int)
         const bool active=std::all_of(std::begin(providers),std::end(providers),
                                       [](const Provider& p) { return p.enabled(); });
         if (interactive) {
-            const auto question=active ?
-                L"Эскизы STL и OBJ включены. Отключить их для текущего пользователя?" :
-                L"Показывать на значках файлов STL и OBJ изображения деталей? Программа для открытия файлов останется прежней.";
+            const auto question=active ? strings::disableThumbnails(locale) : strings::enableThumbnails(locale);
             if (MessageBoxW(nullptr,question,title,MB_ICONQUESTION|MB_YESNO|MB_DEFBUTTON2)==IDYES) {
                 enableRequested=!active;
                 if (enableRequested) result=enable(); else disable();
@@ -293,12 +295,11 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR command,int)
     }
     if (SUCCEEDED(co)) CoUninitialize();
     if (interactive) {
-        const wchar_t* message=L"Не удалось изменить настройку. Проверьте доступ к файлам и повторите попытку.";
+        const wchar_t* message=strings::thumbnailError(locale);
         if (result==Result::ok) message=enableRequested ?
-            L"Эскизы включены. В Проводнике выберите «Вид» → «Крупные значки»." :
-            L"Построение эскизов отключено. Windows может временно показывать сохранённые изображения.";
-        if (result==Result::conflict) message=L"Для одного или обоих форматов уже назначен другой обработчик. Его настройки сохранены.";
-        if (result==Result::missingDll) message=L"Поместите STLThumbnail.dll рядом с этой программой.";
+            strings::thumbnailsEnabled(locale) : strings::thumbnailsDisabled(locale);
+        if (result==Result::conflict) message=strings::thumbnailConflict(locale);
+        if (result==Result::missingDll) message=strings::missingDll(locale);
         MessageBoxW(nullptr,message,title,MB_OK|(result==Result::ok ? MB_ICONINFORMATION : MB_ICONERROR));
     }
     return static_cast<int>(result);

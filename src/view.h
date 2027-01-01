@@ -1,5 +1,6 @@
 #pragma once
 #include "theme.h"
+#include "translations.h"
 #include "camera.h"
 #include "recent.h"
 #include <windows.h>
@@ -10,9 +11,10 @@
 #include <cmath>
 #include <string>
 
-enum class Menu { none, theme, recent };
+enum class Menu { none, theme, language, recent };
 enum class Button {
-    none, open, recent, fit, home, theme, systemMode, lightMode, darkMode, clearRecent,
+    none, open, recent, fit, home, theme, systemMode, lightMode, darkMode,
+    language, systemLanguage, english, russian, clearRecent,
     firstFile, lastFile = firstFile + RecentFiles::limit - 1
 };
 
@@ -31,27 +33,36 @@ inline bool isFileButton(Button button)
     return button>=Button::firstFile && button<=Button::lastFile;
 }
 
-struct ThemeOption {
+template<class Mode>
+struct Option {
     Button button;
-    ThemeMode mode;
-    const wchar_t* name;
+    Mode mode;
+    Translation name;
 };
 
-inline constexpr std::array<ThemeOption,3> themes{{
-    {Button::systemMode, ThemeMode::system, L"Как в Windows"},
-    {Button::lightMode, ThemeMode::light, L"Светлая"},
-    {Button::darkMode, ThemeMode::dark, L"Тёмная"}
+inline constexpr std::array<Option<ThemeMode>,3> themes{{
+    {Button::systemMode, ThemeMode::system, strings::system},
+    {Button::lightMode, ThemeMode::light, strings::light},
+    {Button::darkMode, ThemeMode::dark, strings::dark}
 }};
 
-inline const ThemeOption& themeOption(ThemeMode mode)
+// Keep both language names readable regardless of the current selection.
+inline constexpr std::array<Option<Language>,3> languages{{
+    {Button::systemLanguage, Language::system, strings::system},
+    {Button::english, Language::english, {L"English", L"English"}},
+    {Button::russian, Language::russian, {L"Русский", L"Русский"}}
+}};
+
+template<class Mode, std::size_t N>
+const Option<Mode>& selectedOption(const std::array<Option<Mode>,N>& items, Mode mode)
 {
-    for (const auto& item : themes) if (item.mode == mode) return item;
-    return themes.front();
+    for (const auto& item : items) if (item.mode == mode) return item;
+    return items.front();
 }
 
-inline bool themeChoice(Button button)
+inline bool isChoice(const auto& items, Button button)
 {
-    for (const auto& item : themes) if (item.button == button) return true;
+    for (const auto& item : items) if (item.button == button) return true;
     return false;
 }
 
@@ -63,6 +74,8 @@ struct View {
     Button hovered = Button::none;
     Button pressed = Button::none;
     ThemeMode theme = ThemeMode::system;
+    Language language = Language::system;
+    Language locale = Language::english;
     bool dark = false;
     Menu menu = Menu::none;
     RecentFiles recent;
@@ -114,10 +127,17 @@ struct Layout {
 
     float centerY() const { return (height+top-bottom)*0.5f; }
     float radius() const { return 0.45f*std::min(width, std::max(1.0f,height-top-bottom)); }
-    bool compact() const { return width < 855; }
-    bool themeIconOnly() const { return width < 550; }
-    bool themeLabel() const { return width >= 725; }
-    D2D1_RECT_F menuBounds() const { return {width-224,54,width-16,180}; }
+    bool compact() const { return width < 950; }
+    bool themeIconOnly() const { return width < 640; }
+    bool themeLabel() const { return width >= 820; }
+    bool languageCode() const { return width >= 500; }
+    float languageLeft() const { return width-16-(languageCode() ? 84.f : 38.f); }
+    D2D1_RECT_F menuBounds() const
+    {
+        const auto right=languageLeft()-8;
+        return {right-216,54,right,180};
+    }
+    D2D1_RECT_F languageBounds() const { return {width-232,54,width-16,210}; }
     int visibleFiles(const View& view) const
     {
         const int room=std::max(1,static_cast<int>((height-110)/recentRowHeight));
@@ -138,8 +158,9 @@ struct Layout {
     {
         const float homeWidth = compact() ? 36.0f : 153.0f;
         const float fitWidth = compact() ? 36.0f : 111.0f;
-        const float themeLeft = width-16-(themeIconOnly() ? 54.f : 180.f);
-        const float homeLeft = themeLeft-(themeLabel() ? 68.f : 14.f)-homeWidth;
+        const float themeRight = languageLeft()-8;
+        const float themeLeft = themeRight-(themeIconOnly() ? 54.f : 180.f);
+        const float homeLeft = themeLeft-(themeLabel() ? 80.f : 10.f)-homeWidth;
         if (button == Button::open) return {16,12,128,48};
         if (button == Button::recent) return {128,12,164,48};
         if (button == Button::clearRecent) {
@@ -148,11 +169,18 @@ struct Layout {
         }
         if (button == Button::home) return {homeLeft,12,homeLeft+homeWidth,48};
         if (button == Button::fit) return {homeLeft-6-fitWidth,12,homeLeft-6,48};
-        if (button == Button::theme) return {themeLeft,12,width-16,48};
+        if (button == Button::theme) return {themeLeft,12,themeRight,48};
+        if (button == Button::language) return {languageLeft(),12,width-16,48};
         const auto menu=menuBounds();
         float y=menu.top+6;
         for (const auto& option : themes) {
             if (button==option.button) return {menu.left+6,y,menu.right-6,y+38};
+            y+=38;
+        }
+        const auto langs=languageBounds();
+        y=langs.top+36;
+        for (const auto& option : languages) {
+            if (button==option.button) return {langs.left+6,y,langs.right-6,y+38};
             y+=38;
         }
         return {};
@@ -170,8 +198,11 @@ struct Layout {
         } else if (view.menu==Menu::theme) {
             for (const auto& option : themes)
                 if (inside(bounds(option.button))) return option.button;
+        } else if (view.menu==Menu::language) {
+            for (const auto& option : languages)
+                if (inside(bounds(option.button))) return option.button;
         }
-        for (auto button : {Button::open,Button::recent,Button::theme})
+        for (auto button : {Button::open,Button::recent,Button::theme,Button::language})
             if (inside(bounds(button))) return button;
         if (view.hasModel()) {
             if (inside(bounds(Button::fit))) return Button::fit;

@@ -6,15 +6,21 @@ The viewer and File Explorer thumbnails support binary STL, ASCII STL, and Wavef
 
 ## Getting started
 
-1. Run `STLViewer-Setup-0.3.1-x64.exe`. On first installation, choose whether to install for yourself or all users, select the installation folder, and choose desktop and Start menu shortcuts.
+1. Run `STLViewer-Setup-0.4.0-x64.exe`. On first installation, choose whether to install for yourself or all users, select the installation folder, and choose desktop and Start menu shortcuts.
 2. In File Explorer, switch to **Large icons** or **Extra large icons** to see model thumbnails. Setup enables thumbnails automatically, preserves existing thumbnail providers, and leaves your default apps unchanged.
-3. Drag an STL or OBJ file into the viewer or press `Ctrl+O` to open it. The viewer and installer use a Russian interface.
+3. Drag an STL or OBJ file into the viewer or press `Ctrl+O` to open it.
 
 The viewer starts maximized. Launching it without a file reopens the most recent model. If the history is empty or that model is unavailable, the viewer opens with an empty canvas. Use the arrow next to the **Open** button to reopen one of the last 10 files or clear the history.
 
+## Language
+
+The viewer and installer use Russian when the Windows display language is Russian. Otherwise, they default to English.
+
+Click the globe in the top-right corner or press `Ctrl+L` to choose **English**, **Russian**, or **Windows default**. The change takes effect immediately and is saved for your Windows account. The thumbnail utility uses the same preference. You can override the installer language separately with `/LANG=english` or `/LANG=russian`.
+
 ## Updating an existing installation
 
-Run the new installer and click **Update**. The installer detects the existing copy, shows the installed and target versions, and reuses the installation folder, user scope, and shortcut choices. Your theme and recent files stay intact.
+Run the new installer and click **Update**. The installer detects the existing copy, shows the installed and target versions, and reuses the installation folder, user scope, and shortcut choices. Your theme, language, and recent files stay intact.
 
 After you confirm, the installer closes all windows of that copy and leaves other builds running. If the viewer stops responding, setup pauses before replacing files so you can close it and retry. The viewer stays closed after the update.
 
@@ -28,6 +34,7 @@ After you confirm, the installer closes all windows of that copy and leaves othe
 | Fit the model while keeping its orientation | `F` |
 | Restore the initial view | `Home` |
 | Show recent files | `F4` |
+| Change the interface language | `Ctrl+L` |
 | Follow the Windows theme or choose light or dark mode | `Ctrl+,` |
 
 ## Supported formats
@@ -66,14 +73,14 @@ cmake --preset vs2026-x64
 cmake --build --preset release
 ```
 
-### Run the model loader tests
+### Run the model loader and settings tests
 
 After configuring a build above, enable the optional tests in that build directory. For Visual Studio 2026, replace the directory in the first line with `build\vs2026-x64`.
 
 ```powershell
 $dir = "build"
 cmake -S . -B $dir -DBUILD_TESTING=ON
-cmake --build $dir --config Release --target MeshTests
+cmake --build $dir --config Release --target MeshTests SettingsTests
 ctest --test-dir $dir -C Release --output-on-failure
 ```
 

@@ -36,7 +36,8 @@ std::span<const std::uint8_t> resource(int id)
     const auto entry = FindResourceW(nullptr, MAKEINTRESOURCEW(id), RT_RCDATA);
     const auto handle = entry ? LoadResource(nullptr,entry) : nullptr;
     const auto data = handle ? static_cast<const std::uint8_t*>(LockResource(handle)) : nullptr;
-    if (!data) throw std::runtime_error("Не удалось загрузить встроенный ресурс.");
+    if (!data) throw ViewerError("Could not load a built-in resource.",
+                                 "Не удалось загрузить встроенный ресурс.");
     return {data, SizeofResource(nullptr,entry)};
 }
 
@@ -120,7 +121,7 @@ void Renderer::setMesh(const Mesh& mesh)
     desc.BindFlags = D3D11_BIND_VERTEX_BUFFER;
     D3D11_SUBRESOURCE_DATA data{mesh.vertices.data(),0,0};
     ComPtr<ID3D11Buffer> buffer;
-    check(device->CreateBuffer(&desc,&data,&buffer),"Буфер модели Direct3D");
+    check(device->CreateBuffer(&desc,&data,&buffer),"Direct3D vertex buffer");
     vertices = std::move(buffer);
     vertexCount = static_cast<UINT>(mesh.vertices.size());
 }
