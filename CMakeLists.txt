@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(STLViewer VERSION 0.4.0 LANGUAGES CXX)
+project(STLViewer VERSION 0.5.0 LANGUAGES CXX)
 
 if(NOT WIN32)
     message(FATAL_ERROR "STLViewer requires Windows.")
@@ -15,8 +15,10 @@ add_library(STLViewerMesh STATIC src/mesh.cpp src/mesh.h src/obj.cpp src/languag
 target_include_directories(STLViewerMesh PUBLIC src)
 target_compile_features(STLViewerMesh PUBLIC cxx_std_20)
 
-add_library(STLViewerSettings STATIC src/settings.cpp src/settings.h src/language.h src/translations.h)
-target_include_directories(STLViewerSettings PUBLIC src)
+add_library(STLViewerSettings STATIC src/settings.cpp src/settings.h src/translations.cpp src/translations.h)
+# Embed the same English dictionary in each executable for a standalone fallback.
+target_sources(STLViewerSettings INTERFACE src/language.rc)
+target_include_directories(STLViewerSettings PUBLIC src INTERFACE Languages)
 target_compile_features(STLViewerSettings PUBLIC cxx_std_20)
 target_link_libraries(STLViewerSettings PRIVATE shell32 ole32)
 
@@ -50,6 +52,18 @@ target_link_libraries(STLThumbnail PRIVATE STLViewerMesh gdi32 ole32 uuid)
 add_executable(STLThumbnails WIN32 src/shell/control.cpp src/shell/identity.h)
 target_link_libraries(STLThumbnails PRIVATE STLViewerSettings advapi32 shell32 shlwapi ole32 uuid)
 add_dependencies(STLThumbnails STLThumbnail)
+
+# Copy dictionaries even if only an INI changed and neither executable needs linking.
+add_custom_target(ViewerLanguages
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:STLViewer>/Languages"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/Languages/EN.ini" "${CMAKE_CURRENT_SOURCE_DIR}/Languages/RU.ini"
+        "$<TARGET_FILE_DIR:STLViewer>/Languages"
+    SOURCES Languages/EN.ini Languages/RU.ini
+    VERBATIM)
+add_dependencies(STLViewer ViewerLanguages)
+add_dependencies(STLThumbnails ViewerLanguages)
+
 foreach(module IN ITEMS STLViewerMesh STLViewerSettings STLThumbnail STLThumbnails)
     target_compile_definitions(${module} PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
     if(MSVC)
@@ -65,6 +79,10 @@ if(BUILD_TESTING)
     add_test(NAME MeshTests COMMAND MeshTests)
     add_executable(SettingsTests tests/settings_tests.cpp)
     target_link_libraries(SettingsTests PRIVATE STLViewerSettings)
+    add_dependencies(SettingsTests ViewerLanguages)
+    if(MSVC)
+        target_compile_options(SettingsTests PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/utf-8>")
+    endif()
     add_test(NAME SettingsTests COMMAND SettingsTests)
 endif()
 

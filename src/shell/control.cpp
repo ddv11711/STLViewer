@@ -258,9 +258,12 @@ void disable(bool fromSetup=false)
 int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR command,int)
 {
     const bool interactive=!*command;
-    const auto locale=interactive ? resolveLanguage(readLanguage(settingsPath())) : Language::english;
-    if (interactive) setDialogLanguage(locale);
-    const auto title=strings::thumbnailTitle(locale);
+    Languages locale(interactive ? languageDirectory() : std::filesystem::path{});
+    if (interactive) {
+        locale.restore(readLanguage(settingsPath()));
+        locale.setDialogLanguage();
+    }
+    const auto title=locale["thumbnailTitle"];
     const auto co=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
     Result result=Result::ok;
     bool enableRequested=false;
@@ -271,7 +274,7 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR command,int)
         const bool active=std::all_of(std::begin(providers),std::end(providers),
                                       [](const Provider& p) { return p.enabled(); });
         if (interactive) {
-            const auto question=active ? strings::disableThumbnails(locale) : strings::enableThumbnails(locale);
+            const auto question=active ? locale["disableThumbnails"] : locale["enableThumbnails"];
             if (MessageBoxW(nullptr,question,title,MB_ICONQUESTION|MB_YESNO|MB_DEFBUTTON2)==IDYES) {
                 enableRequested=!active;
                 if (enableRequested) result=enable(); else disable();
@@ -295,13 +298,12 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR command,int)
     }
     if (SUCCEEDED(co)) CoUninitialize();
     if (interactive) {
-        const wchar_t* message=strings::thumbnailError(locale);
+        const wchar_t* message=locale["thumbnailError"];
         if (result==Result::ok) message=enableRequested ?
-            strings::thumbnailsEnabled(locale) : strings::thumbnailsDisabled(locale);
-        if (result==Result::conflict) message=strings::thumbnailConflict(locale);
-        if (result==Result::missingDll) message=strings::missingDll(locale);
+            locale["thumbnailsEnabled"] : locale["thumbnailsDisabled"];
+        if (result==Result::conflict) message=locale["thumbnailConflict"];
+        if (result==Result::missingDll) message=locale["missingDll"];
         MessageBoxW(nullptr,message,title,MB_OK|(result==Result::ok ? MB_ICONINFORMATION : MB_ICONERROR));
     }
     return static_cast<int>(result);
 }
-

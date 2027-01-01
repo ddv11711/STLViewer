@@ -6,21 +6,32 @@ The viewer and File Explorer thumbnails support binary STL, ASCII STL, and Wavef
 
 ## Getting started
 
-1. Run `STLViewer-Setup-0.4.0-x64.exe`. On first installation, choose whether to install for yourself or all users, select the installation folder, and choose desktop and Start menu shortcuts.
-2. In File Explorer, switch to **Large icons** or **Extra large icons** to see model thumbnails. Setup enables thumbnails automatically, preserves existing thumbnail providers, and leaves your default apps unchanged.
-3. Drag an STL or OBJ file into the viewer or press `Ctrl+O` to open it.
+1. Run `STLViewer-Setup-0.5.0-x64.exe`. On first installation, choose whether to install for yourself or all users, select the installation folder, and choose desktop and Start menu shortcuts.
+2. On the **File associations** page, STL and OBJ are both selected by default. Clear either checkbox to keep your current app for that format. If any formats remain selected, setup opens **Default apps** in Windows Settings when it finishes. Choose **STL Viewer** for each selected extension to confirm.
+3. In File Explorer, switch to **Large icons** or **Extra large icons** to see model thumbnails. Setup enables thumbnails for both formats regardless of your file associations and preserves existing thumbnail providers.
+4. Drag an STL or OBJ file into the viewer or press `Ctrl+O` to open it.
 
 The viewer starts maximized. Launching it without a file reopens the most recent model. If the history is empty or that model is unavailable, the viewer opens with an empty canvas. Use the arrow next to the **Open** button to reopen one of the last 10 files or clear the history.
 
 ## Language
 
-The viewer and installer use Russian when the Windows display language is Russian. Otherwise, they default to English.
+The viewer starts in English on first use. Click the globe or press `Ctrl+L` to switch languages. The selection takes effect immediately and is saved for your Windows account. The thumbnail utility uses the same preference. Choose **Windows default** to match the Windows display language when a matching dictionary is available.
 
-Click the globe in the top-right corner or press `Ctrl+L` to choose **English**, **Russian**, or **Windows default**. The change takes effect immediately and is saved for your Windows account. The thumbnail utility uses the same preference. You can override the installer language separately with `/LANG=english` or `/LANG=russian`.
+Setup always installs [EN.ini](Languages/EN.ini) and [RU.ini](Languages/RU.ini) in the `Languages` folder next to `STLViewer.exe`. The installer itself still follows the Windows display language, using Russian on Russian systems and English elsewhere. You can override it with `/LANG=english` or `/LANG=russian`.
+
+### Add a translation
+
+1. Copy `Languages\EN.ini` to a new file in the same folder, such as `Languages\DE.ini`.
+2. Translate the values after `=`, keeping the keys unchanged. For example, change `open=Open` to `open=Öffnen`. Save the file as UTF-8.
+3. Restart the viewer and choose **DE**. The menu uses the filename without `.ini`. No rebuild is needed.
+
+The viewer scans this folder at startup. Missing or blank translations fall back to English. If the selected dictionary is missing, the viewer uses English even if the entire folder is gone. Updates replace `EN.ini` and `RU.ini` and preserve dictionaries with other names.
 
 ## Updating an existing installation
 
 Run the new installer and click **Update**. The installer detects the existing copy, shows the installed and target versions, and reuses the installation folder, user scope, and shortcut choices. Your theme, language, and recent files stay intact.
+
+When upgrading from a version before 0.4.1, setup asks about file associations once. Later updates remember your choices. You can change your default apps at any time in **Windows Settings → Apps → Default apps**.
 
 After you confirm, the installer closes all windows of that copy and leaves other builds running. If the viewer stops responding, setup pauses before replacing files so you can close it and retry. The viewer stays closed after the update.
 

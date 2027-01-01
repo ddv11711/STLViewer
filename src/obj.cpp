@@ -15,14 +15,12 @@ using Clock = std::chrono::steady_clock;
 
 [[noreturn]] void malformed()
 {
-    throw ViewerError("Could not read the Wavefront OBJ geometry. Check the vertices and faces.",
-                      "Не удалось прочитать геометрию Wavefront OBJ. Проверьте вершины и грани.");
+    throw ViewerError("invalidObj");
 }
 
 [[noreturn]] void tooComplex()
 {
-    throw ViewerError("This OBJ model is too complex to display.",
-                      "Модель OBJ слишком сложна для просмотра.");
+    throw ViewerError("objTooComplex");
 }
 
 Text word(Text& line)
@@ -152,12 +150,10 @@ Mesh parseObj(std::span<const std::uint8_t> bytes, Clock::time_point deadline)
 {
     if (bytes.empty()) malformed();
     if (bytes.size() > maxModelBytes)
-        throw ViewerError("Models must be 256 MiB or smaller.",
-                          "Поддерживаются модели размером до 256 МиБ.");
+        throw ViewerError("modelTooLarge");
     Text text(reinterpret_cast<const char*>(bytes.data()), bytes.size());
     if (text.find('\0') != Text::npos)
-        throw ViewerError("Expected a Wavefront OBJ text file. This file contains binary data.",
-                          "Ожидается текстовая 3D-модель Wavefront OBJ. Этот файл содержит двоичные данные.");
+        throw ViewerError("binaryObj");
     if (text.starts_with("\xEF\xBB\xBF")) text.remove_prefix(3);
 
     Mesh mesh;
@@ -211,8 +207,7 @@ Mesh parseObj(std::span<const std::uint8_t> bytes, Clock::time_point deadline)
     }
     if (!continued.empty()) malformed();
     if (mesh.vertices.empty())
-        throw ViewerError("The OBJ contains no faces with a nonzero area. Open a polygon mesh.",
-                          "В OBJ нет граней с ненулевой площадью. Нужна полигональная 3D-модель.");
+        throw ViewerError("emptyObj");
     mesh.normalize();
     return mesh;
 }

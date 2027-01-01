@@ -1,4 +1,5 @@
 #include "renderer.h"
+#include "language.h"
 #include "resource.h"
 #include <d3dcompiler.h>
 #include <cstdio>
@@ -36,8 +37,7 @@ std::span<const std::uint8_t> resource(int id)
     const auto entry = FindResourceW(nullptr, MAKEINTRESOURCEW(id), RT_RCDATA);
     const auto handle = entry ? LoadResource(nullptr,entry) : nullptr;
     const auto data = handle ? static_cast<const std::uint8_t*>(LockResource(handle)) : nullptr;
-    if (!data) throw ViewerError("Could not load a built-in resource.",
-                                 "Не удалось загрузить встроенный ресурс.");
+    if (!data) throw ViewerError("missingResource");
     return {data, SizeofResource(nullptr,entry)};
 }
 
@@ -230,4 +230,3 @@ void Renderer::draw(const View& view)
     check(hr,"Direct2D");
     check(swap->Present(1,0),"Present");
 }
-

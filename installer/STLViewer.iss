@@ -60,6 +60,20 @@ english.StartLink=Create a Start menu shortcut
 russian.StartLink=Создать ярлык в меню «Пуск»
 english.OpenViewer=Launch STL Viewer
 russian.OpenViewer=Запустить STL Viewer
+english.Associations=File associations
+russian.Associations=Ассоциации файлов
+english.AssociationQuestion=Which files would you like to open with STL Viewer?
+russian.AssociationQuestion=Какие файлы открывать в STL Viewer?
+english.AssociationHelp=Both formats are selected by default. Clear a checkbox to keep your current app for that format. After setup, confirm STL Viewer in Windows Default apps for each selected format.
+russian.AssociationHelp=По умолчанию выбраны оба формата. Снимите флажок, чтобы сохранить текущее приложение для этого формата. После установки подтвердите выбор STL Viewer в разделе Windows «Приложения по умолчанию».
+english.StlModel=STL models
+russian.StlModel=Модели STL
+english.ObjModel=Wavefront OBJ models
+russian.ObjModel=Модели Wavefront OBJ
+english.ViewerDescription=View and rotate 3D models in STL Viewer.
+russian.ViewerDescription=Просмотр и вращение 3D-моделей в STL Viewer.
+english.DefaultsHelp=Open Settings → Apps → Default apps and choose STL Viewer for the selected file types.
+russian.DefaultsHelp=Откройте «Параметры» → «Приложения» → «Приложения по умолчанию» и выберите STL Viewer для отмеченных форматов.
 english.UpdateTitle=Update STL Viewer
 russian.UpdateTitle=Обновление STL Viewer
 english.UpdateInfo=Setup will update STL Viewer in its current folder.
@@ -99,10 +113,32 @@ Name: "startmenuicon"; Description: "{cm:StartLink}"; GroupDescription: "{cm:Sho
 Source: "{#BinDir}\STLViewer.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BinDir}\STLThumbnail.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BinDir}\STLThumbnails.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#BinDir}\Languages\EN.ini"; DestDir: "{app}\Languages"; Flags: ignoreversion
+Source: "{#BinDir}\Languages\RU.ini"; DestDir: "{app}\Languages"; Flags: ignoreversion
 
 [Icons]
 Name: "{autodesktop}\STL Viewer"; Filename: "{app}\STLViewer.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 Name: "{autoprograms}\STL Viewer"; Filename: "{app}\STLViewer.exe"; WorkingDir: "{app}"; Tasks: startmenuicon
+
+[Registry]
+; Register only the selected formats. Windows owns the user's default app choice.
+Root: HKA; Subkey: "Software\STLViewer"; Flags: uninsdeletekeyifempty; Check: AnyAssociation
+Root: HKA; Subkey: "Software\STLViewer\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "STL Viewer"; Flags: uninsdeletekey; Check: AnyAssociation
+Root: HKA; Subkey: "Software\STLViewer\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "{cm:ViewerDescription}"; Check: AnyAssociation
+Root: HKA; Subkey: "Software\STLViewer\Capabilities"; ValueType: string; ValueName: "ApplicationIcon"; ValueData: """{app}\STLViewer.exe"",0"; Check: AnyAssociation
+Root: HKA; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "STL Viewer"; ValueData: "Software\STLViewer\Capabilities"; Flags: uninsdeletevalue; Check: AnyAssociation
+
+Root: HKA; Subkey: "Software\Classes\STLViewer.STL"; ValueType: string; ValueData: "{cm:StlModel}"; Flags: uninsdeletekey; Check: AssociateSTL
+Root: HKA; Subkey: "Software\Classes\STLViewer.STL\DefaultIcon"; ValueType: string; ValueData: """{app}\STLViewer.exe"",0"; Check: AssociateSTL
+Root: HKA; Subkey: "Software\Classes\STLViewer.STL\shell\open\command"; ValueType: string; ValueData: """{app}\STLViewer.exe"" ""%1"""; Check: AssociateSTL
+Root: HKA; Subkey: "Software\Classes\.stl\OpenWithProgids"; ValueType: string; ValueName: "STLViewer.STL"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty; Check: AssociateSTL
+Root: HKA; Subkey: "Software\STLViewer\Capabilities\FileAssociations"; ValueType: string; ValueName: ".stl"; ValueData: "STLViewer.STL"; Check: AssociateSTL
+
+Root: HKA; Subkey: "Software\Classes\STLViewer.OBJ"; ValueType: string; ValueData: "{cm:ObjModel}"; Flags: uninsdeletekey; Check: AssociateOBJ
+Root: HKA; Subkey: "Software\Classes\STLViewer.OBJ\DefaultIcon"; ValueType: string; ValueData: """{app}\STLViewer.exe"",0"; Check: AssociateOBJ
+Root: HKA; Subkey: "Software\Classes\STLViewer.OBJ\shell\open\command"; ValueType: string; ValueData: """{app}\STLViewer.exe"" ""%1"""; Check: AssociateOBJ
+Root: HKA; Subkey: "Software\Classes\.obj\OpenWithProgids"; ValueType: string; ValueName: "STLViewer.OBJ"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty; Check: AssociateOBJ
+Root: HKA; Subkey: "Software\STLViewer\Capabilities\FileAssociations"; ValueType: string; ValueName: ".obj"; ValueData: "STLViewer.OBJ"; Check: AssociateOBJ
 
 [Run]
 Filename: "{app}\STLViewer.exe"; Description: "{cm:OpenViewer}"; Flags: nowait postinstall skipifsilent; Check: IsFirstInstall
@@ -122,6 +158,8 @@ var
   ThumbnailError: Boolean;
   Updating: Boolean;
   InstalledVersion: String;
+  AssociationPage: TInputOptionWizardPage;
+  AskAssociations: Boolean;
 
 function FindWindowEx(Parent, After: HWND; ClassName: String; Title: LongWord): HWND;
   external 'FindWindowExW@user32.dll stdcall setuponly';
@@ -137,10 +175,29 @@ function WaitForSingleObject(Handle: THandle; Timeout: LongWord): LongWord;
 function CloseHandle(Handle: THandle): Boolean;
   external 'CloseHandle@kernel32.dll stdcall setuponly';
 
+function InitialAssociation(const Choice: String): Boolean;
+begin
+  if Choice = '' then
+    Result := not WizardSilent
+  else
+    Result := Choice = '1';
+end;
+
 procedure InitializeWizard;
 var
-  PreviousDir: String;
+  PreviousDir, StlChoice, ObjChoice: String;
 begin
+  AssociationPage := CreateInputOptionPage(wpSelectTasks, CustomMessage('Associations'),
+    CustomMessage('AssociationQuestion'), CustomMessage('AssociationHelp'), False, False);
+  AssociationPage.Add(CustomMessage('StlModel') + ' (*.stl)');
+  AssociationPage.Add(CustomMessage('ObjModel') + ' (*.obj)');
+  // Versions before 0.4.1 have no stored answer. Ask once on their first upgrade.
+  StlChoice := GetPreviousData('AssociateSTL', '');
+  ObjChoice := GetPreviousData('AssociateOBJ', '');
+  AskAssociations := (StlChoice = '') or (ObjChoice = '');
+  AssociationPage.Values[0] := InitialAssociation(StlChoice);
+  AssociationPage.Values[1] := InitialAssociation(ObjChoice);
+
   // HKA follows the installation scope selected by Inno Setup.
   if not RegQueryStringValue(HKA, UninstallKey, 'Inno Setup: App Path', PreviousDir) then Exit;
   Updating := (PreviousDir <> '') and
@@ -152,6 +209,29 @@ begin
   end;
 end;
 
+function AssociateSTL: Boolean;
+begin
+  Result := AssociationPage.Values[0];
+end;
+
+function AssociateOBJ: Boolean;
+begin
+  Result := AssociationPage.Values[1];
+end;
+
+function AnyAssociation: Boolean;
+begin
+  Result := AssociateSTL or AssociateOBJ;
+end;
+
+procedure RegisterPreviousData(PreviousDataKey: Integer);
+begin
+  // An unattended installation is not an explicit answer.
+  if WizardSilent and AskAssociations then Exit;
+  SetPreviousData(PreviousDataKey, 'AssociateSTL', IntToStr(Ord(AssociateSTL)));
+  SetPreviousData(PreviousDataKey, 'AssociateOBJ', IntToStr(Ord(AssociateOBJ)));
+end;
+
 function IsFirstInstall: Boolean;
 begin
   Result := not Updating;
@@ -159,7 +239,10 @@ end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;
 begin
-  Result := Updating and (PageID in [wpWelcome, wpSelectDir, wpSelectTasks]);
+  if PageID = AssociationPage.ID then
+    Result := not AskAssociations
+  else
+    Result := Updating and (PageID in [wpWelcome, wpSelectDir, wpSelectTasks]);
 end;
 
 procedure CurPageChanged(CurPageID: Integer);
@@ -252,11 +335,38 @@ begin
   end;
 end;
 
+procedure ConfirmDefaultApps;
+var
+  Version: TWindowsVersion;
+  URI: String;
+  ErrorCode: Integer;
+begin
+  if WizardSilent or not AskAssociations or not AnyAssociation then Exit;
+
+  // Windows 11 can open the installed application's own Default apps page.
+  URI := 'ms-settings:defaultapps';
+  GetWindowsVersionEx(Version);
+  if Version.Build >= 22000 then begin
+    if IsAdminInstallMode then
+      URI := URI + '?registeredAppMachine=STL%20Viewer'
+    else
+      URI := URI + '?registeredAppUser=STL%20Viewer';
+  end;
+  try
+    if ShellExecAsOriginalUser('open', URI, '', '', SW_SHOWNORMAL, ewNoWait, ErrorCode) then Exit;
+    Log(Format('Could not open Default apps (%d)', [ErrorCode]));
+  except
+    Log(GetExceptionMessage);
+  end;
+  MsgBox(CustomMessage('DefaultsHelp'), mbInformation, MB_OK);
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Action, Notice: String;
   Code: Integer;
 begin
+  if CurStep = ssDone then ConfirmDefaultApps;
   if CurStep <> ssPostInstall then Exit;
 
   if not WizardIsTaskSelected('desktopicon') then

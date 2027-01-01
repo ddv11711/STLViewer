@@ -1,4 +1,5 @@
 #include "renderer.h"
+#include "language.h"
 #include "resource.h"
 #include <windowsx.h>
 #include <commdlg.h>
@@ -10,14 +11,17 @@ namespace {
 constexpr wchar_t windowClass[] = L"STLViewer.MainWindow";
 constexpr wchar_t windowTitle[] = L"STL Viewer " STLVIEWER_VERSION;
 
-void showError(HWND owner, const std::exception& e, Language locale)
+void showError(HWND owner, const std::exception& e, const Languages& locale)
 {
-    const auto* translated=dynamic_cast<const ViewerError*>(&e);
-    const auto message=translated ? translated->message(locale) : e.what();
+    if (dynamic_cast<const ViewerError*>(&e)) {
+        MessageBoxW(owner,locale[e.what()],locale["errorTitle"],MB_ICONERROR | MB_OK);
+        return;
+    }
+    const auto message=e.what();
     const int count=MultiByteToWideChar(CP_UTF8,0,message,-1,nullptr,0);
     std::wstring msg(count,L'\0');
     MultiByteToWideChar(CP_UTF8,0,message,-1,msg.data(),count);
-    MessageBoxW(owner,msg.c_str(),strings::errorTitle(locale),MB_ICONERROR | MB_OK);
+    MessageBoxW(owner,msg.c_str(),locale["errorTitle"],MB_ICONERROR | MB_OK);
 }
 
 struct App {
@@ -51,17 +55,15 @@ struct App {
 
     void refreshLanguage(bool force=false)
     {
-        const auto locale=resolveLanguage(view.language);
-        if (!force && view.locale==locale) return;
-        view.locale=locale;
-        setDialogLanguage(locale);
+        if (!force && !view.locale.refreshSystemLanguage()) return;
+        view.locale.setDialogLanguage();
         redraw();
     }
 
     void initializeSettings(const std::filesystem::path& path)
     {
         settings=path;
-        view.language=readLanguage(settings);
+        view.locale.restore(readLanguage(settings));
         refreshLanguage(true);
         view.theme=readTheme(settings);
         view.recent.initialize(settings);
@@ -101,18 +103,29 @@ struct App {
         view.theme=mode;
         refreshTheme();
         if (!writeTheme(settings,mode)) {
-            MessageBoxW(window,strings::themeNotSaved(view.locale),
+            MessageBoxW(window,view.locale["themeNotSaved"],
                         L"STL Viewer",MB_ICONWARNING | MB_OK);
         }
     }
 
-    void selectLanguage(Language preference)
+    void scrollLanguages(int first)
+    {
+        view.firstLanguage=std::clamp(first,0,view.locale.count()-layout().visibleLanguages(view));
+    }
+
+    void revealLanguage(int index)
+    {
+        const int rows=layout().visibleLanguages(view);
+        scrollLanguages(std::clamp(view.firstLanguage,index-rows+1,index));
+    }
+
+    void selectLanguage(int index)
     {
         closeMenu();
-        view.language=preference;
-        refreshLanguage();
-        if (!writeLanguage(settings,preference)) {
-            MessageBoxW(window,strings::languageNotSaved(view.locale),
+        view.locale.select(index);
+        refreshLanguage(true);
+        if (!writeLanguage(settings,view.locale.preference())) {
+            MessageBoxW(window,view.locale["languageNotSaved"],
                         L"STL Viewer",MB_ICONWARNING | MB_OK);
         }
     }
@@ -153,8 +166,10 @@ struct App {
         }
         if ((key==VK_OEM_COMMA || key=='L') && (GetKeyState(VK_CONTROL)&0x8000)) {
             view.menu=key=='L' ? Menu::language : Menu::theme;
-            view.hovered=view.menu==Menu::language ? selectedOption(languages,view.language).button
-                                                   : selectedOption(themes,view.theme).button;
+            if (view.menu==Menu::language) {
+                revealLanguage(view.locale.selected());
+                view.hovered=languageButton(view.locale.selected());
+            } else view.hovered=selectedTheme(view.theme).button;
             redraw();
             return true;
         }
@@ -168,25 +183,27 @@ struct App {
             closeMenu();
             return false;
         }
-        if (view.menu==Menu::language) return optionKey(key,languages,view.language);
-        return optionKey(key,themes,view.theme);
-    }
-
-    bool optionKey(WPARAM key, const auto& items, auto selected)
-    {
-        const Button active=isChoice(items,view.hovered) ? view.hovered : selectedOption(items,selected).button;
+        const bool language=view.menu==Menu::language;
+        const int count=language ? view.locale.count() : static_cast<int>(themes.size());
+        const auto button=[&](int i) { return language ? languageButton(i) : themes[i].button; };
+        int active=0;
+        if (language) {
+            active=view.hovered>=Button::firstLanguage ? languageIndex(view.hovered) : view.locale.selected();
+        } else {
+            const auto focused=isThemeButton(view.hovered) ? view.hovered : selectedTheme(view.theme).button;
+            for (int i=0; i<count; ++i) if (themes[i].button==focused) active=i;
+        }
         if (key==VK_RETURN || key==VK_SPACE) {
-            action(active);
+            action(button(active));
             return true;
         }
-        if (key==VK_UP || key==VK_DOWN || key==VK_TAB) {
-            const bool previousItem=key==VK_UP || (key==VK_TAB && (GetKeyState(VK_SHIFT)&0x8000));
-            const auto offset=previousItem ? items.size()-1 : 1;
-            for (std::size_t i=0; i<items.size(); ++i) {
-                if (items[i].button!=active) continue;
-                view.hovered=items[(i+offset)%items.size()].button;
-                break;
-            }
+        if (key==VK_HOME || key==VK_END || key==VK_UP || key==VK_DOWN || key==VK_TAB) {
+            const bool back=key==VK_UP || (key==VK_TAB && (GetKeyState(VK_SHIFT)&0x8000));
+            int next=(active+(back ? count-1 : 1))%count;
+            if (key==VK_HOME) next=0;
+            if (key==VK_END) next=count-1;
+            view.hovered=button(next);
+            if (language) revealLanguage(next);
             redraw();
             return true;
         }
@@ -216,7 +233,7 @@ struct App {
             std::error_code ec;
             if (fromList && !std::filesystem::exists(path,ec) && !ec) {
                 view.recent.forget(path);
-                MessageBoxW(window,strings::missingFile(view.locale),
+                MessageBoxW(window,view.locale["missingFile"],
                             L"STL Viewer",MB_ICONINFORMATION | MB_OK);
             } else {
                 showError(window,e,view.locale);
@@ -250,8 +267,12 @@ struct App {
         OPENFILENAMEW dialog{};
         dialog.lStructSize=sizeof(dialog);
         dialog.hwndOwner=window;
-        dialog.lpstrFilter=strings::modelFilter(view.locale);
-        dialog.lpstrTitle=strings::openModel(view.locale);
+        // Keep the NUL-delimited filter syntax and file patterns out of translations.
+        constexpr wchar_t patterns[]=L" (*.stl, *.obj)\0*.stl;*.obj\0STL (*.stl)\0*.stl\0Wavefront OBJ (*.obj)\0*.obj\0";
+        std::wstring filter=view.locale["modelFilter"];
+        filter.append(patterns,std::size(patterns)-1);
+        dialog.lpstrFilter=filter.c_str();
+        dialog.lpstrTitle=view.locale["openModel"];
         dialog.lpstrFile=buffer.data();
         dialog.nMaxFile=static_cast<DWORD>(buffer.size());
         dialog.Flags=OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_EXPLORER;
@@ -263,6 +284,7 @@ struct App {
         if (button==Button::theme || button==Button::language) {
             const Menu target=button==Button::language ? Menu::language : Menu::theme;
             view.menu=view.menu==target ? Menu::none : target;
+            if (view.menu==Menu::language) revealLanguage(view.locale.selected());
             redraw();
             return;
         }
@@ -286,11 +308,9 @@ struct App {
                 return;
             }
         }
-        for (const auto& option : languages) {
-            if (button==option.button) {
-                selectLanguage(option.mode);
-                return;
-            }
+        if (button>=Button::firstLanguage) {
+            selectLanguage(languageIndex(button));
+            return;
         }
         closeMenu();
         if (button==Button::open) open();
@@ -358,6 +378,7 @@ struct App {
             if (ready && wParam!=SIZE_MINIMIZED) {
                 renderer.resize(LOWORD(lParam),HIWORD(lParam));
                 if (view.menu==Menu::recent) scrollRecent(view.firstVisible);
+                if (view.menu==Menu::language) scrollLanguages(view.firstLanguage);
                 redraw();
             }
             return 0;
@@ -390,8 +411,8 @@ struct App {
             const auto ui=layout();
             const float x=pt.x/view.dpi, y=pt.y/view.dpi;
             const auto hit=ui.hit(x,y,view);
-            const bool insideMenu=view.menu==Menu::theme ? hit==Button::theme || isChoice(themes,hit)
-                : view.menu==Menu::language ? hit==Button::language || isChoice(languages,hit)
+            const bool insideMenu=view.menu==Menu::theme ? hit==Button::theme || isThemeButton(hit)
+                : view.menu==Menu::language ? hit==Button::language || hit>=Button::firstLanguage
                 : hit==Button::recent || isFileButton(hit) || hit==Button::clearRecent;
             if (view.menu!=Menu::none && (message!=WM_LBUTTONDOWN || !insideMenu)) {
                 closeMenu();
@@ -433,10 +454,12 @@ struct App {
             POINT cursor=pt;
             ScreenToClient(window,&cursor);
             const auto ui=layout();
-            if (view.menu==Menu::recent) {
+            if (view.menu==Menu::recent || view.menu==Menu::language) {
                 const int delta=GET_WHEEL_DELTA_WPARAM(wParam);
                 if (delta && !drag) {
-                    scrollRecent(view.firstVisible+(delta>0 ? -1 : 1));
+                    const int step=delta>0 ? -1 : 1;
+                    if (view.menu==Menu::recent) scrollRecent(view.firstVisible+step);
+                    else scrollLanguages(view.firstLanguage+step);
                     view.hovered=ui.hit(cursor.x/view.dpi,cursor.y/view.dpi,view);
                     redraw();
                 }
@@ -539,9 +562,10 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int showCommand)
     try {
         result=run(instance,showCommand);
     } catch (const std::exception& e) {
-        showError(nullptr,e,resolveLanguage(readLanguage(settingsPath())));
+        Languages locale;
+        locale.restore(readLanguage(settingsPath()));
+        showError(nullptr,e,locale);
     }
     if (SUCCEEDED(init)) CoUninitialize();
     return result;
 }
-

@@ -14,8 +14,9 @@
 enum class Menu { none, theme, language, recent };
 enum class Button {
     none, open, recent, fit, home, theme, systemMode, lightMode, darkMode,
-    language, systemLanguage, english, russian, clearRecent,
-    firstFile, lastFile = firstFile + RecentFiles::limit - 1
+    language, clearRecent,
+    firstFile, lastFile = firstFile + RecentFiles::limit - 1,
+    firstLanguage
 };
 
 inline Button fileButton(int index)
@@ -33,36 +34,37 @@ inline bool isFileButton(Button button)
     return button>=Button::firstFile && button<=Button::lastFile;
 }
 
-template<class Mode>
-struct Option {
-    Button button;
-    Mode mode;
-    Translation name;
-};
-
-inline constexpr std::array<Option<ThemeMode>,3> themes{{
-    {Button::systemMode, ThemeMode::system, strings::system},
-    {Button::lightMode, ThemeMode::light, strings::light},
-    {Button::darkMode, ThemeMode::dark, strings::dark}
-}};
-
-// Keep both language names readable regardless of the current selection.
-inline constexpr std::array<Option<Language>,3> languages{{
-    {Button::systemLanguage, Language::system, strings::system},
-    {Button::english, Language::english, {L"English", L"English"}},
-    {Button::russian, Language::russian, {L"Русский", L"Русский"}}
-}};
-
-template<class Mode, std::size_t N>
-const Option<Mode>& selectedOption(const std::array<Option<Mode>,N>& items, Mode mode)
+inline Button languageButton(int index)
 {
-    for (const auto& item : items) if (item.mode == mode) return item;
-    return items.front();
+    return static_cast<Button>(static_cast<int>(Button::firstLanguage)+index);
 }
 
-inline bool isChoice(const auto& items, Button button)
+inline int languageIndex(Button button)
 {
-    for (const auto& item : items) if (item.button == button) return true;
+    return static_cast<int>(button)-static_cast<int>(Button::firstLanguage);
+}
+
+struct ThemeOption {
+    Button button;
+    ThemeMode mode;
+    const char* key;
+};
+
+inline constexpr std::array<ThemeOption,3> themes{{
+    {Button::systemMode, ThemeMode::system, "system"},
+    {Button::lightMode, ThemeMode::light, "light"},
+    {Button::darkMode, ThemeMode::dark, "dark"}
+}};
+
+inline const ThemeOption& selectedTheme(ThemeMode mode)
+{
+    for (const auto& item : themes) if (item.mode == mode) return item;
+    return themes.front();
+}
+
+inline bool isThemeButton(Button button)
+{
+    for (const auto& item : themes) if (item.button == button) return true;
     return false;
 }
 
@@ -74,8 +76,8 @@ struct View {
     Button hovered = Button::none;
     Button pressed = Button::none;
     ThemeMode theme = ThemeMode::system;
-    Language language = Language::system;
-    Language locale = Language::english;
+    Languages locale;
+    int firstLanguage = 0;
     bool dark = false;
     Menu menu = Menu::none;
     RecentFiles recent;
@@ -122,7 +124,7 @@ struct View {
 
 struct Layout {
     static constexpr float top = 60, bottom = 34;
-    static constexpr float recentRowHeight = 48;
+    static constexpr float recentRowHeight = 48, languageRowHeight = 38;
     float width, height;
 
     float centerY() const { return (height+top-bottom)*0.5f; }
@@ -137,7 +139,21 @@ struct Layout {
         const auto right=languageLeft()-8;
         return {right-216,54,right,180};
     }
-    D2D1_RECT_F languageBounds() const { return {width-232,54,width-16,210}; }
+    int visibleLanguages(const View& view) const
+    {
+        const int room=std::max(1,static_cast<int>((height-110)/languageRowHeight));
+        return std::min(room,view.locale.count());
+    }
+    D2D1_RECT_F languageBounds(const View& view) const
+    {
+        return {width-232,54,width-16,96+visibleLanguages(view)*languageRowHeight};
+    }
+    D2D1_RECT_F languageRow(const View& view, int index) const
+    {
+        const auto box=languageBounds(view);
+        const float y=box.top+36+(index-view.firstLanguage)*languageRowHeight;
+        return {box.left+6,y,box.right-6,y+languageRowHeight};
+    }
     int visibleFiles(const View& view) const
     {
         const int room=std::max(1,static_cast<int>((height-110)/recentRowHeight));
@@ -177,12 +193,6 @@ struct Layout {
             if (button==option.button) return {menu.left+6,y,menu.right-6,y+38};
             y+=38;
         }
-        const auto langs=languageBounds();
-        y=langs.top+36;
-        for (const auto& option : languages) {
-            if (button==option.button) return {langs.left+6,y,langs.right-6,y+38};
-            y+=38;
-        }
         return {};
     }
     Button hit(float x, float y, const View& view) const
@@ -199,8 +209,9 @@ struct Layout {
             for (const auto& option : themes)
                 if (inside(bounds(option.button))) return option.button;
         } else if (view.menu==Menu::language) {
-            for (const auto& option : languages)
-                if (inside(bounds(option.button))) return option.button;
+            const int end=view.firstLanguage+visibleLanguages(view);
+            for (int i=view.firstLanguage; i<end; ++i)
+                if (inside(languageRow(view,i))) return languageButton(i);
         }
         for (auto button : {Button::open,Button::recent,Button::theme,Button::language})
             if (inside(bounds(button))) return button;
@@ -211,4 +222,3 @@ struct Layout {
         return Button::none;
     }
 };
-
