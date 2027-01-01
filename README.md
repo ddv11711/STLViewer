@@ -2,15 +2,21 @@
 
 STL Viewer is a lightweight alternative to Microsoft 3D Viewer for Windows 10 and 11 (x64). Rotate, pan, and zoom to inspect 3D models, or find a part by its thumbnail in File Explorer.
 
-**Version 0.3.0** adds Wavefront OBJ support alongside binary and ASCII STL, both in the viewer and in File Explorer.
+The viewer and File Explorer thumbnails support binary STL, ASCII STL, and Wavefront OBJ.
 
 ## Getting started
 
-1. Run `STLViewer-Setup-0.3.0-x64.exe`. Choose whether to install for yourself or all users, select the installation folder, and choose desktop and Start menu shortcuts.
+1. Run `STLViewer-Setup-0.3.1-x64.exe`. On first installation, choose whether to install for yourself or all users, select the installation folder, and choose desktop and Start menu shortcuts.
 2. In File Explorer, switch to **Large icons** or **Extra large icons** to see model thumbnails. Setup enables thumbnails automatically, preserves existing thumbnail providers, and leaves your default apps unchanged.
 3. Drag an STL or OBJ file into the viewer or press `Ctrl+O` to open it. The viewer and installer use a Russian interface.
 
 The viewer starts maximized. Launching it without a file reopens the most recent model. If the history is empty or that model is unavailable, the viewer opens with an empty canvas. Use the arrow next to the **Open** button to reopen one of the last 10 files or clear the history.
+
+## Updating an existing installation
+
+Run the new installer and click **Update**. The installer detects the existing copy, shows the installed and target versions, and reuses the installation folder, user scope, and shortcut choices. Your theme and recent files stay intact.
+
+After you confirm, the installer closes all windows of that copy and leaves other builds running. If the viewer stops responding, setup pauses before replacing files so you can close it and retry. The viewer stays closed after the update.
 
 ## Controls
 

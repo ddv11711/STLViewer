@@ -1,6 +1,8 @@
 ; CMake supplies BinDir, ViewerVersion and the setup output directory.
+#define ViewerAppId "{C2A1D1B2-237D-4526-9C45-E7F85957FF8F}"
+
 [Setup]
-AppId={{C2A1D1B2-237D-4526-9C45-E7F85957FF8F}
+AppId={{#ViewerAppId}
 AppName=STL Viewer
 AppVersion={#ViewerVersion}
 AppVerName=STL Viewer {#ViewerVersion}
@@ -16,10 +18,16 @@ ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
-UsePreviousPrivileges=no
+UsePreviousPrivileges=yes
+UsePreviousAppDir=yes
+UsePreviousTasks=yes
+CloseApplications=yes
+CloseApplicationsFilter=STLViewer.exe
+RestartApplications=no
 DefaultDirName={autopf}\STL Viewer
 ChangesAssociations=yes
 DisableDirPage=no
+AlwaysShowDirOnReadyPage=yes
 DisableProgramGroupPage=yes
 DisableWelcomePage=no
 WizardStyle=modern dynamic windows11
@@ -49,14 +57,128 @@ Name: "{autodesktop}\STL Viewer"; Filename: "{app}\STLViewer.exe"; WorkingDir: "
 Name: "{autoprograms}\STL Viewer"; Filename: "{app}\STLViewer.exe"; WorkingDir: "{app}"; Tasks: startmenuicon
 
 [Run]
-Filename: "{app}\STLViewer.exe"; Description: "Запустить STL Viewer"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\STLViewer.exe"; Description: "Запустить STL Viewer"; Flags: nowait postinstall skipifsilent; Check: IsFirstInstall
 
 [UninstallRun]
 Filename: "{app}\STLThumbnails.exe"; Parameters: "{code:ScopeCommand|--setup-disable}"; Flags: runhidden waituntilterminated skipifdoesntexist; RunOnceId: "STLViewerThumbnails"
 
 [Code]
+const
+  UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#ViewerAppId}_is1';
+  WM_CLOSE = $0010;
+  ProcessQueryLimitedInformation = $1000;
+  SynchronizeAccess = $100000;
+  CloseTimeoutMs = 5000;
+
 var
   ThumbnailError: Boolean;
+  Updating: Boolean;
+  InstalledVersion: String;
+
+function FindWindowEx(Parent, After: HWND; ClassName: String; Title: LongWord): HWND;
+  external 'FindWindowExW@user32.dll stdcall setuponly';
+function GetWindowThreadProcessId(Wnd: HWND; var ProcessId: LongWord): LongWord;
+  external 'GetWindowThreadProcessId@user32.dll stdcall setuponly';
+function OpenProcess(Access: LongWord; Inherit: Boolean; ProcessId: LongWord): THandle;
+  external 'OpenProcess@kernel32.dll stdcall setuponly';
+function QueryFullProcessImageName(Process: THandle; Flags: LongWord;
+  Buffer: String; var Count: LongWord): Boolean;
+  external 'QueryFullProcessImageNameW@kernel32.dll stdcall setuponly';
+function WaitForSingleObject(Handle: THandle; Timeout: LongWord): LongWord;
+  external 'WaitForSingleObject@kernel32.dll stdcall setuponly';
+function CloseHandle(Handle: THandle): Boolean;
+  external 'CloseHandle@kernel32.dll stdcall setuponly';
+
+procedure InitializeWizard;
+var
+  PreviousDir: String;
+begin
+  // HKA follows the installation scope selected by Inno Setup.
+  if not RegQueryStringValue(HKA, UninstallKey, 'Inno Setup: App Path', PreviousDir) then Exit;
+  Updating := (PreviousDir <> '') and
+    (CompareText(AddBackslash(PreviousDir), AddBackslash(WizardDirValue)) = 0) and
+    FileExists(AddBackslash(PreviousDir) + 'STLViewer.exe');
+  if Updating then begin
+    RegQueryStringValue(HKA, UninstallKey, 'DisplayVersion', InstalledVersion);
+    Log('Updating STL Viewer ' + InstalledVersion + ' in ' + PreviousDir);
+  end;
+end;
+
+function IsFirstInstall: Boolean;
+begin
+  Result := not Updating;
+end;
+
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := Updating and (PageID in [wpWelcome, wpSelectDir, wpSelectTasks]);
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if not Updating then Exit;
+  if CurPageID = wpReady then begin
+    WizardForm.PageNameLabel.Caption := 'Обновление STL Viewer';
+    WizardForm.PageDescriptionLabel.Caption := 'Мастер обновит программу в прежней папке.';
+    WizardForm.ReadyLabel.Caption := 'Перед обновлением мастер закроет открытые окна STL Viewer.';
+    WizardForm.NextButton.Caption := '&Обновить';
+    with WizardForm.ReadyMemo.Lines do begin
+      Clear;
+      if InstalledVersion <> '' then Add('Установленная версия    ' + InstalledVersion);
+      Add('Версия для установки    {#ViewerVersion}');
+      Add('');
+      Add('Папка установки');
+      Add('    ' + WizardDirValue);
+      Add('');
+      Add('Параметры ярлыков, тема и история открытых файлов сохранятся.');
+    end;
+  end else if CurPageID = wpInstalling then begin
+    WizardForm.PageNameLabel.Caption := 'Обновление STL Viewer';
+    WizardForm.PageDescriptionLabel.Caption := 'Подождите, пока мастер обновит программу.';
+  end else if (CurPageID = wpFinished) and not ThumbnailError then begin
+    WizardForm.FinishedHeadingLabel.Caption := 'STL Viewer обновлён';
+    WizardForm.FinishedLabel.Caption := 'Установлена версия {#ViewerVersion}.';
+  end;
+end;
+
+// Other builds use the same window class. Only close a window whose executable
+// is about to be replaced, and wait for the process to release its files.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Wnd: HWND;
+  Process: THandle;
+  ProcessId, Count: LongWord;
+  Target, Image: String;
+begin
+  Result := '';
+  if not Updating then Exit;
+  Target := ExpandConstant('{app}\STLViewer.exe');
+  Wnd := 0;
+  while True do begin
+    Wnd := FindWindowEx(0, Wnd, 'STLViewer.MainWindow', 0);
+    if Wnd = 0 then Exit;
+    if GetWindowThreadProcessId(Wnd, ProcessId) = 0 then Continue;
+    Process := OpenProcess(ProcessQueryLimitedInformation or SynchronizeAccess, False, ProcessId);
+    if Process = 0 then Continue;
+    try
+      Count := 32768;
+      SetLength(Image, Count);
+      if not QueryFullProcessImageName(Process, 0, Image, Count) then Continue;
+      SetLength(Image, Count);
+      if CompareText(Image, Target) <> 0 then Continue;
+      Log(Format('Closing STL Viewer PID %d (%s)', [ProcessId, Image]));
+      PostMessage(Wnd, WM_CLOSE, 0, 0);
+      if WaitForSingleObject(Process, CloseTimeoutMs) <> 0 then begin
+        Result := 'Не удалось закрыть STL Viewer. Закройте программу и повторите обновление.';
+        Exit;
+      end;
+      // The window handle is no longer valid. Look for another instance.
+      Wnd := 0;
+    finally
+      CloseHandle(Process);
+    end;
+  end;
+end;
 
 function ScopeCommand(Action: String): String;
 begin
